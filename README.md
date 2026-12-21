@@ -1,0 +1,41 @@
+# Offline Minecraft Launcher
+
+A Python desktop launcher for Minecraft Java Edition on Ubuntu/Linux and Windows. The fixed 1200×800 window features an original pixel landscape and a bottom launch bar.
+
+## Run
+
+Use Python 3.12 or newer. On Ubuntu, install Tk if needed with `sudo apt install python3-tk`, then run
+
+```bash
+python3 main.py
+```
+
+On Windows use `py -3 main.py`.
+
+## Launch bar
+
+Enter an offline username in the left field. Its arrow opens saved usernames and commands to save or remove the current name. Playing saves the entered name automatically only when no usernames are saved yet. Otherwise, use Save current username to add a name. You can save up to five usernames. Remove one before adding a sixth. Usernames must contain 3–30 letters, digits or underscores.
+
+Click the version button to open the modal version library overlay inside the launcher. Releases are shown by default. Switch to snapshots, historical versions, all versions or installed versions using the menu. Search supports Ctrl+A, Ctrl+C, Ctrl+V and Ctrl+X. Select an installed version or install an available version from Mojang. Reinstall re-downloads the official version metadata and client after confirmation. Shared libraries and assets are reused when present, and saves are kept. Delete removes only the selected version directory after confirmation. Shared assets and saves remain.
+
+Refresh catalog fetches the latest [Mojang version manifest](https://piston-meta.mojang.com/mc/game/version_manifest_v2.json). It does not install versions. The catalog is cached for offline use. Very old versions may have unsupported metadata. Modded and inherited profiles are unsupported.
+
+## Running game
+
+After launch, the button changes to **Close game** and the session card shows the process ID (PID). The launcher retains the Java process handle on Windows and Linux and watches for its exit. Close game asks for confirmation because terminating Minecraft can lose unsaved progress. Closing the launcher offers to leave Minecraft running.
+
+## Java and files
+
+On Enter the game, the launcher checks the Java major version required by the selected version. It searches private runtimes, Minecraft's runtime directory, JAVA_HOME and PATH. If no matching Java is found, it downloads a SHA-256-verified Eclipse Temurin JRE for the current supported OS and architecture. This requires internet access. It does not change system Java or PATH.
+
+The launcher reuses `~/.minecraft` on Linux and `%APPDATA%\.minecraft` on Windows, including saves and settings. Launcher profiles, cached catalog, private Java, extracted natives and game logs live under `~/.local/share/offline-minecraft-launcher/` on Linux (or XDG_DATA_HOME) and `%LOCALAPPDATA%\OfflineMinecraftLauncher` on Windows.
+
+## Offline play
+
+The launcher generates the standard offline UUID from the name. Single-player and servers configured for offline authentication can work. Official authenticated servers require a licensed account and authentication.
+
+## Tests
+
+```bash
+python3 -m unittest discover -s tests -v
+```

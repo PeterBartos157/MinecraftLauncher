@@ -1,0 +1,455 @@
+import queue
+import subprocess
+import threading
+import tkinter as tk
+from tkinter import ttk
+
+from launcher.art import landscape
+from launcher.icons import icon
+from launcher.processes import stop_process
+from launcher.picker import VersionPicker
+from launcher.dialog import Dialog
+from launcher.delete import delete_version
+from launcher.widgets import enable_edit_shortcuts
+from launcher.core import (game_directory, state_directory, versions, metadata,
+                           required_java, find_java, valid_name, remember_name, MAX_USERNAME_LENGTH,
+                           read_json, write_json, launch_command)
+from launcher.install import install_java, prepare_game
+from launcher.catalog import cached_catalog, fetch_catalog, install_version
+
+BG = "#101923"
+CARD = "#1c2937"
+FIELD = "#243445"
+TEXT = "#eef4fa"
+MUTED = "#a3b6c8"
+GREEN = "#62d9aa"
+
+
+class Launcher:
+    def __init__(self, window):
+        self.window = window
+        self.root = game_directory()
+        self.state = state_directory()
+        self.config_path = self.state / "profiles.json"
+        self.events = queue.Queue()
+        self.busy = False
+        self.loading = False
+        self.picker = None
+        self.dialog = None
+        self.name_popup = None
+        self.game_process = None
+        self.closing_launcher = False
+        self.icons = {name: icon(window, name) for name in ("player", "add", "remove")}
+        try:
+            config = read_json(self.config_path) if self.config_path.exists() else {}
+        except (ValueError, OSError):
+            config = {}
+        self.names = [n for n in config.get("names", []) if isinstance(n, str) and valid_name(n)][:5]
+        self.name = tk.StringVar(value=self.names[0] if self.names else "")
+        self.catalog = cached_catalog(self.state)
+        self.installed = set(versions(self.root))
+        selected = config.get("version", "")
+        self.selected = selected if selected in self.installed else next(iter(sorted(self.installed, reverse=True)), "")
+        self.status = tk.StringVar(value="")
+        self.version_label = tk.StringVar()
+        self.hero_version = tk.StringVar()
+        self.hero_info = tk.StringVar()
+        window.title("Minecraft · Offline Launcher")
+        window.geometry("1200x800")
+        window.resizable(False, False)
+        window.configure(bg=BG)
+        window.protocol("WM_DELETE_WINDOW", self.close_launcher)
+        self.build()
+        self.update_bar()
+        window.after(100, self.poll)
+        self.refresh_catalog()
+
+    def label(self, parent, text=None, variable=None, size=14, color=TEXT, bold=False, bg=CARD, **kw):
+        return tk.Label(parent, text=text, textvariable=variable, bg=bg, fg=color,
+                        font=("Arial", -size, "bold" if bold else "normal"), anchor="w", **kw)
+
+    def button(self, parent, text, command, primary=False, **kw):
+        return tk.Button(parent, text=text, command=command, relief="flat", borderwidth=0,
+                         bg=GREEN if primary else FIELD, fg=BG if primary else TEXT,
+                         activebackground="#8be7c3" if primary else "#344a60",
+                         activeforeground=BG if primary else TEXT,
+                         font=("Arial", -16, "bold"), cursor="hand2", highlightthickness=0, **kw)
+
+    def build(self):
+        scene = tk.Canvas(self.window, bg=BG, highlightthickness=0)
+        scene.place(x=0, y=0, width=1200, height=660)
+        self.art = landscape(scene, scale=4, height=165)
+        scene.create_image(0, 0, image=self.art, anchor="nw")
+        scene.create_text(40, 35, text="JAVA EDITION    /    OFFLINE MODE", fill=GREEN,
+                          anchor="w", font=("Arial", -15, "bold"))
+        scene.create_text(38, 78, text="Minecraft Launcher", fill=TEXT,
+                          anchor="w", font=("Arial", -42, "bold"))
+        scene.create_text(40, 115, text="Stinky pinky, hihi", fill="#c6d6e5",
+                          anchor="w", font=("Arial", -19))
+        # A compact overlay keeps the selected version visible while browsing.
+        scene.create_rectangle(38, 408, 400, 528, fill="#172735", outline="#385064", width=1)
+        scene.create_rectangle(38, 408, 42, 528, fill=GREEN, outline="")
+        self.hero_label_item = scene.create_text(58, 430, text="SELECTED VERSION", anchor="w", fill=MUTED,
+                          font=("Arial", -13, "bold"))
+        self.scene = scene
+        self.hero_title_item = scene.create_text(58, 461, text="", anchor="w", fill=TEXT,
+                          font=("Arial", -27, "bold"))
+        self.hero_info_item = scene.create_text(58, 499, text="", anchor="w", fill=GREEN,
+                          font=("Arial", -15))
+        bar = tk.Frame(self.window, bg=CARD)
+        bar.place(x=0, y=660, width=1200, height=140)
+        tk.Frame(bar, bg=GREEN).place(x=0, y=0, width=1200, height=2)
+        self.label(bar, "USERNAME", size=13, color=MUTED, bold=True).place(x=24, y=14)
+        field = tk.Frame(bar, bg=FIELD, highlightthickness=1, highlightbackground="#40586e")
+        field.place(x=24, y=38, width=310, height=44)
+        limit = (field.register(lambda proposed: len(proposed) <= MAX_USERNAME_LENGTH), "%P")
+        entry = tk.Entry(field, textvariable=self.name, bg=FIELD, fg=TEXT, insertbackground=TEXT,
+                         relief="flat", borderwidth=0, font=("Arial", -18),
+                         validate="key", validatecommand=limit)
+        entry.place(x=10, y=5, width=252, height=32)
+        enable_edit_shortcuts(entry)
+        self.name_arrow = tk.Button(field, text="▾", command=self.toggle_names, bg=FIELD, fg=TEXT,
+                                    activebackground="#344a60", activeforeground=TEXT, relief="flat",
+                                    borderwidth=0, font=("Arial", -20), cursor="hand2")
+        self.name_arrow.place(x=265, y=2, width=41, height=38)
+        self.name_field = field
+        self.window.bind("<Button-1>", self.dismiss_names, add="+")
+        self.label(bar, "VERSION", size=13, color=MUTED, bold=True).place(x=358, y=14)
+        self.version_button = self.button(bar, "", self.open_picker, anchor="w", padx=12)
+        self.version_button.configure(textvariable=self.version_label)
+        self.version_button.place(x=358, y=38, width=360, height=44)
+        self.play_button = self.button(bar, "Enter the game", self.play, primary=True)
+        self.play_button.place(x=826, y=34, width=350, height=52)
+        self.label(bar, variable=self.status, size=14, color=MUTED, wraplength=950,
+                   justify="left").place(x=24, y=99, width=1000, height=30)
+        style = ttk.Style(self.window)
+        style.theme_use("clam")
+        style.configure("Horizontal.TProgressbar", background=GREEN, troughcolor=FIELD)
+        style.configure("Vertical.TScrollbar", background=FIELD, troughcolor=BG, borderwidth=0)
+        self.progress = ttk.Progressbar(bar, mode="indeterminate")
+
+
+    def close_names(self):
+        if self.name_popup is not None:
+            self.name_popup.destroy()
+            self.name_popup = None
+
+    def toggle_names(self):
+        if self.name_popup is not None:
+            self.close_names()
+            return
+        actions = [(name, "player", lambda n=name: self.choose_name(n)) for name in self.names]
+        actions += [("Save current username", "add", self.save_from_menu),
+                    ("Remove current username", "remove", self.remove_from_menu)]
+        height = len(actions) * 38 + 32
+        popup = tk.Frame(self.window, bg=FIELD, highlightthickness=1, highlightbackground="#40586e")
+        self.name_popup = popup
+        popup.place(x=24, y=650 - height, width=310, height=height)
+        popup.lift()
+        self.label(popup, f"Saved players  ·  {len(self.names)}/5", size=13,
+                   color=MUTED, bg=FIELD).place(x=10, y=4)
+        for i, (label, symbol, command) in enumerate(actions):
+            button = self.button(popup, label, command, anchor="w", padx=8)
+            button.configure(image=self.icons[symbol], compound="left")
+            button.place(x=3, y=26 + i * 38, width=302, height=36)
+
+    def choose_name(self, name):
+        self.name.set(name)
+        self.close_names()
+
+    def save_from_menu(self):
+        self.close_names()
+        self.save_name()
+
+    def remove_from_menu(self):
+        self.close_names()
+        self.remove_name()
+
+    def dismiss_names(self, event):
+        if self.name_popup is not None:
+            path = str(event.widget)
+            if not (path == str(self.name_popup) or path.startswith(str(self.name_popup) + ".")
+                    or path == str(self.name_field) or path.startswith(str(self.name_field) + ".")):
+                self.close_names()
+
+    def entries(self):
+        result = {e["id"]: e for e in self.catalog if isinstance(e, dict) and "id" in e}
+        for version in sorted(self.installed, reverse=True):
+            if version not in result:
+                try:
+                    kind = metadata(self.root, version).get("type", "release")
+                except (OSError, ValueError):
+                    kind = "release"
+                result[version] = {"id": version, "type": kind}
+        return result
+
+    def update_bar(self):
+        self.version_label.set(("Release " if self.entries().get(self.selected, {}).get("type") == "release" else "")
+                               + self.selected + "   ▾" if self.selected else "Select version   ▾")
+        self.hero_version.set(self.selected or "No version selected")
+        info = "Select a version to get started."
+        if self.selected in self.installed:
+            try:
+                info = f"● Installed  ·  Java {required_java(metadata(self.root, self.selected))}"
+            except (OSError, ValueError):
+                info = "● Installed"
+        elif self.selected:
+            info = "Installation required"
+        if self.game_process is not None:
+            info = f"● Game running  ·  PID {self.game_process.pid}"
+        self.hero_info.set(info)
+        self.scene.itemconfigure(self.hero_label_item, text="GAME SESSION" if self.game_process is not None else "SELECTED VERSION")
+        self.scene.itemconfigure(self.hero_title_item, text=self.hero_version.get())
+        self.scene.itemconfigure(self.hero_info_item, text=info)
+        running = self.game_process is not None
+        self.play_button.configure(text="Close game" if running else "Enter the game",
+                                   bg="#b83e49" if running else GREEN,
+                                   activebackground="#d14a56" if running else "#8be7c3",
+                                   fg="white" if running else BG,
+                                   state="normal" if not self.busy and (running or self.selected in self.installed) else "disabled")
+        self.version_button.configure(state="disabled" if self.busy or running else "normal")
+        if self.busy:
+            self.progress.place(x=1040, y=108, width=136, height=8)
+        else:
+            self.progress.place_forget()
+
+    def persist(self):
+        write_json(self.config_path, {"names": self.names, "version": self.selected})
+
+    def show_dialog(self, title, message, choices=None, danger=False):
+        if self.dialog is not None:
+            self.dialog.finish(None)
+        if choices is None:
+            choices = [("OK", None, "primary")]
+        self.dialog = Dialog(self, title, message, choices, danger)
+
+    def validated_name(self):
+        name = self.name.get().strip()
+        if not valid_name(name):
+            self.show_dialog("Username", "Use 3–30 letters, digits or underscores.", danger=True)
+            return None
+        self.name.set(name)
+        return name
+
+    def save_name(self):
+        name = self.validated_name()
+        if name is None:
+            return False
+        if name not in self.names and len(self.names) >= 5:
+            self.show_dialog("Saved players", "You can save up to 5 usernames. Remove one to add another.")
+            return False
+        self.names = remember_name(self.names, name)
+        self.name.set(name)
+        self.persist()
+        return True
+
+    def remove_name(self):
+        self.names = [n for n in self.names if n != self.name.get().strip()]
+        self.name.set(self.names[0] if self.names else "")
+        self.persist()
+
+    def open_picker(self):
+        if self.busy or self.game_process is not None:
+            return
+        if self.picker:
+            self.picker.lift()
+            return
+        self.close_names()
+        self.picker = VersionPicker(self)
+
+    def set_version(self, version):
+        self.selected = version
+        self.persist()
+        self.update_bar()
+
+    def refresh_catalog(self):
+        if self.loading:
+            return
+        self.loading = True
+        self.status.set("Refreshing Mojang catalog…")
+        def worker():
+            try:
+                self.events.put(("catalog", fetch_catalog(self.state)))
+            except Exception:
+                self.events.put(("catalog_error", None))
+        threading.Thread(target=worker, daemon=True).start()
+
+    def start_install(self, version, reinstall=False):
+        entry = self.entries().get(version)
+        if self.busy or not entry or not entry.get("url"):
+            return
+        self.busy = True
+        self.update_bar()
+        self.progress.start(12)
+        threading.Thread(target=self.install_work, args=(entry, reinstall), daemon=True).start()
+
+    def start_delete(self, version):
+        if self.busy or version not in self.installed:
+            return
+        self.busy = True
+        self.update_bar()
+        self.progress.start(12)
+        def worker():
+            try:
+                delete_version(self.root, version)
+                self.events.put(("deleted", version))
+            except Exception as exc:
+                self.events.put(("error", str(exc)))
+        threading.Thread(target=worker, daemon=True).start()
+
+    def install_work(self, entry, reinstall):
+        try:
+            install_version(self.root, self.state, entry, lambda msg: self.events.put(("status", msg)),
+                            reinstall=reinstall)
+            self.events.put(("installed", entry["id"]))
+        except Exception as exc:
+            self.events.put(("error", str(exc)))
+
+    def play(self):
+        if self.game_process is not None:
+            self.close_game()
+            return
+        if self.busy or self.selected not in self.installed:
+            return
+        if not self.names:
+            if not self.save_name():
+                return
+        elif self.validated_name() is None:
+            return
+        self.busy = True
+        self.update_bar()
+        self.progress.start(12)
+        threading.Thread(target=self.launch_work, args=(self.selected, self.name.get()), daemon=True).start()
+
+    def launch_work(self, version, name):
+        report = lambda msg: self.events.put(("status", msg))
+        try:
+            data = metadata(self.root, version)
+            major = required_java(data)
+            java = find_java(self.root, self.state, major)
+            if java is None:
+                install_java(self.state, major, report)
+                java = find_java(self.root, self.state, major)
+                if java is None:
+                    raise RuntimeError("Installed Java could not be located.")
+            prepare_game(self.root, self.state, version, data, report)
+            command = launch_command(self.root, self.state, version, name, java)
+            self.state.mkdir(parents=True, exist_ok=True)
+            with (self.state / "game.log").open("w", encoding="utf-8") as log:
+                process = subprocess.Popen(command, cwd=self.root, stdout=log, stderr=subprocess.STDOUT)
+            self.events.put(("game_started", process))
+        except Exception as exc:
+            self.events.put(("error", str(exc)))
+
+    def close_game(self, confirm=True):
+        process = self.game_process
+        if process is None or self.busy:
+            return
+        if confirm:
+            self.show_dialog("Close game", "Close the Minecraft process? Unsaved progress may be lost.",
+                             [("Cancel", None, "normal"),
+                              ("Close game", lambda: self.close_game(False), "danger")], danger=True)
+            return
+        self.busy = True
+        self.status.set("Closing game…")
+        self.update_bar()
+        self.progress.start(12)
+        def worker():
+            try:
+                stop_process(process)
+            except Exception as exc:
+                self.events.put(("close_error", str(exc)))
+        threading.Thread(target=worker, daemon=True).start()
+
+    def close_launcher(self):
+        if self.dialog is not None:
+            return
+        if self.picker:
+            self.picker.close()
+            return
+        if self.game_process is not None:
+            def close_both():
+                self.closing_launcher = True
+                self.close_game(confirm=False)
+                if not self.busy:
+                    self.closing_launcher = False
+            self.show_dialog("Close launcher", "Close Minecraft too? Unsaved progress may be lost.",
+                             [("Cancel", None, "normal"),
+                              ("Leave running", self.window.destroy, "normal"),
+                              ("Close both", close_both, "danger")], danger=True)
+        elif self.busy:
+            self.show_dialog("Launcher busy", "Wait for the current operation to finish before closing.")
+        else:
+            self.window.destroy()
+
+    def watch_game(self, process):
+        code = process.wait()
+        self.events.put(("game_exit", (process, code)))
+
+    def poll(self):
+        try:
+            while True:
+                kind, value = self.events.get_nowait()
+                if kind == "game_started":
+                    self.game_process = value
+                    self.busy = False
+                    self.progress.stop()
+                    self.status.set("")
+                    self.update_bar()
+                    threading.Thread(target=self.watch_game, args=(value,), daemon=True).start()
+                elif kind == "game_exit":
+                    process, code = value
+                    if self.game_process is process:
+                        self.game_process = None
+                        self.busy = False
+                        self.progress.stop()
+                        self.status.set("" if code == 0 else f"Game exited (code {code}). See {self.state / 'game.log'}")
+                        self.update_bar()
+                        if self.closing_launcher:
+                            self.window.destroy()
+                            return
+                elif kind == "close_error":
+                    self.busy = False
+                    self.closing_launcher = False
+                    self.progress.stop()
+                    self.update_bar()
+                    self.show_dialog("Close game", value, danger=True)
+                elif kind in ("catalog", "catalog_error"):
+                    self.loading = False
+                    if kind == "catalog":
+                        self.catalog = value
+                    if not self.busy:
+                        self.status.set("" if kind == "catalog" else
+                                        "Catalog unavailable. Using cached and local versions.")
+                    if self.picker:
+                        self.picker.render()
+                else:
+                    if kind == "deleted":
+                        self.installed = set(versions(self.root))
+                        if self.selected not in self.installed:
+                            self.selected = next(iter(sorted(self.installed, reverse=True)), "")
+                            self.persist()
+                        self.status.set(f"Deleted {value}.")
+                    elif kind == "installed":
+                        self.installed = set(versions(self.root))
+                        if value in self.installed:
+                            self.set_version(value)
+                        self.status.set(f"{value} installed.")
+                    else:
+                        self.status.set(value)
+                    if kind in ("done", "error", "installed", "deleted"):
+                        self.busy = False
+                        self.progress.stop()
+                        self.installed = set(versions(self.root))
+                        self.update_bar()
+                        if kind == "error":
+                            self.show_dialog("Launcher error", value, danger=True)
+        except queue.Empty:
+            pass
+        self.window.after(100, self.poll)
+
+
+if __name__ == "__main__":
+    window = tk.Tk()
+    Launcher(window)
+    window.mainloop()

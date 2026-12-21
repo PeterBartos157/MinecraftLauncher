@@ -1,0 +1,142 @@
+"""In-window modal version selector."""
+import tkinter as tk
+
+from .widgets import VersionList, enable_edit_shortcuts
+
+
+class VersionPicker(tk.Frame):
+    def __init__(self, app):
+        super().__init__(app.window, bg="#101923")
+        self.app = app
+        self.place(x=0, y=0, width=1200, height=800)
+        self.lift()
+        backdrop = tk.Canvas(self, bg="#101923", highlightthickness=0)
+        backdrop.place(x=0, y=0, width=1200, height=800)
+        backdrop.create_image(0, 0, image=app.art, anchor="nw")
+        backdrop.create_rectangle(0, 0, 1200, 800, fill="#101923", stipple="gray75", outline="")
+        panel = tk.Frame(self, bg="#172331", highlightthickness=1, highlightbackground="#40586e")
+        panel.place(x=240, y=105, width=720, height=590)
+        self.selected = app.selected
+        self.search = tk.StringVar()
+        self.filter = tk.StringVar(value="Releases")
+        self.summary = tk.StringVar()
+        self.confirm = None
+        app.label(panel, "Version library", size=26, bold=True, bg="#172331").place(x=20, y=15)
+        app.label(panel, "Browse and install versions from Mojang", size=14,
+                  color="#a3b6c8", bg="#172331").place(x=20, y=48)
+        close = app.button(panel, "×", self.close)
+        close.place(x=665, y=14, width=36, height=32)
+        search = tk.Entry(panel, textvariable=self.search, bg="#243445", fg="#eef4fa",
+                          insertbackground="#eef4fa", relief="flat", font=("Arial", -16))
+        search.place(x=20, y=80, width=680, height=34)
+        enable_edit_shortcuts(search)
+        menu = tk.OptionMenu(panel, self.filter, "Releases", "Snapshots", "Historical", "All versions", "Installed")
+        menu.configure(bg="#243445", fg="#eef4fa", activebackground="#344a60", activeforeground="white",
+                       relief="flat", borderwidth=0, highlightthickness=0)
+        menu["menu"].configure(bg="#243445", fg="white")
+        menu.place(x=20, y=124, width=160, height=32)
+        refresh = app.button(panel, "Refresh catalog", app.refresh_catalog)
+        refresh.place(x=540, y=124, width=160, height=32)
+        self.list = VersionList(panel, self.select)
+        self.list.place(x=20, y=168, width=680, height=320)
+        app.label(panel, variable=self.summary, size=13, color="#a3b6c8", bg="#172331").place(x=20, y=496)
+        self.reinstall = app.button(panel, "Reinstall", lambda: self.confirm_action("reinstall"))
+        self.reinstall.configure(bg="#2867a3", activebackground="#347dbc", fg="white")
+        self.reinstall.place(x=20, y=534, width=160, height=42)
+        self.delete = app.button(panel, "Delete", lambda: self.confirm_action("delete"))
+        self.delete.configure(bg="#b83e49", activebackground="#d14a56", fg="white")
+        self.delete.place(x=190, y=534, width=160, height=42)
+        self.action = app.button(panel, "Select version", self.accept, primary=True)
+        self.action.place(x=510, y=534, width=190, height=42)
+        self.search.trace_add("write", lambda *_: self.render())
+        self.filter.trace_add("write", lambda *_: self.render())
+        self.render()
+        self.escape_binding = app.window.bind("<Escape>", lambda _: self.close(), add="+")
+        self.tab_binding = app.window.bind("<Tab>", lambda e: self.traverse(e, 1), add="+")
+        self.backtab_binding = app.window.bind("<Shift-Tab>", lambda e: self.traverse(e, -1), add="+")
+        self.focusables = [close, search, menu, refresh, self.list.canvas, self.reinstall, self.delete, self.action]
+        self.update_idletasks()
+        self.grab_set()
+        search.focus_set()
+
+    def traverse(self, event, direction):
+        widgets = [w for w in self.focusables
+                   if "state" not in w.keys() or str(w.cget("state")) != "disabled"]
+        if widgets:
+            index = widgets.index(event.widget) if event.widget in widgets else (-1 if direction > 0 else 0)
+            widgets[(index + direction) % len(widgets)].focus_set()
+        return "break"
+
+    def close(self):
+        self.app.window.unbind("<Escape>", self.escape_binding)
+        self.app.window.unbind("<Tab>", self.tab_binding)
+        self.app.window.unbind("<Shift-Tab>", self.backtab_binding)
+        self.grab_release()
+        self.app.picker = None
+        self.destroy()
+        self.app.window.focus_set()
+
+    def render(self):
+        entries = self.app.entries()
+        query, mode = self.search.get().strip().lower(), self.filter.get()
+        rows = []
+        for version, entry in entries.items():
+            kind = entry.get("type", "unknown")
+            if query not in version.lower():
+                continue
+            if mode == "Releases" and kind != "release":
+                continue
+            if mode == "Snapshots" and kind != "snapshot":
+                continue
+            if mode == "Historical" and kind not in ("old_alpha", "old_beta"):
+                continue
+            if mode == "Installed" and version not in self.app.installed:
+                continue
+            rows.append((version, kind.replace("old_", "").title(), version in self.app.installed))
+        shown = {r[0] for r in rows}
+        if self.selected not in shown:
+            self.selected = next((v for v, _, installed in rows if installed), rows[0][0] if rows else "")
+            self.confirm = None
+        self.list.set_rows(rows, self.selected)
+        self.update_buttons()
+        self.summary.set(f"{len(rows)} versions  ·  {len(self.app.installed)} installed")
+
+    def select(self, version):
+        self.selected = version
+        self.confirm = None
+        self.update_buttons()
+        self.summary.set(version)
+
+    def update_buttons(self):
+        installed = self.selected in self.app.installed
+        official = any(e.get("id") == self.selected for e in self.app.catalog)
+        self.action.configure(text="Select version" if installed else "Install version",
+                              state="normal" if self.selected and not self.app.busy else "disabled")
+        self.reinstall.configure(text="Confirm reinstall" if self.confirm == "reinstall" else "Reinstall",
+                                 state="normal" if installed and official else "disabled")
+        self.delete.configure(text="Confirm delete" if self.confirm == "delete" else "Delete",
+                              state="normal" if installed else "disabled")
+
+    def accept(self):
+        if not self.selected:
+            return
+        version = self.selected
+        self.close()
+        if version in self.app.installed:
+            self.app.set_version(version)
+        else:
+            self.app.start_install(version)
+
+    def confirm_action(self, action):
+        if self.confirm != action:
+            self.confirm = action
+            self.update_buttons()
+            self.summary.set("Click again to delete this version’s files." if action == "delete"
+                             else "Click again to re-download the official client and metadata.")
+            return
+        version = self.selected
+        self.close()
+        if action == "delete":
+            self.app.start_delete(version)
+        else:
+            self.app.start_install(version, reinstall=True)
