@@ -76,7 +76,12 @@ def install_desktop():
     if not getattr(sys, "frozen", False):
         command.append(resource_path("main.py"))
     executable = " ".join(desktop_quote(part) for part in command)
-    entry = applications / "minecraft-launcher.desktop"
+    entry = applications / f"{APP_CLASS}.desktop"
+    legacy = applications / "minecraft-launcher.desktop"
+    if legacy.is_file():
+        old = legacy.read_text(encoding="utf-8")
+        if f"StartupWMClass={APP_CLASS}" in old and "minecraft-offline-launcher.png" in old:
+            legacy.unlink()
     entry.write_text(
         "[Desktop Entry]\n"
         "Type=Application\n"

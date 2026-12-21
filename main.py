@@ -11,7 +11,9 @@ from launcher.desktop import APP_CLASS, configure_window, install_desktop
 from launcher.art import landscape
 from launcher.icons import icon
 from launcher.processes import stop_process
-from launcher.updater import stage_update, handoff, helper_main, log_check_error
+from launcher.updater import (
+    stage_update, handoff, helper_main, log_check_error, cleanup_previous,
+)
 from launcher.picker import VersionPicker
 from launcher.dialog import Dialog
 from launcher.delete import delete_version
@@ -849,6 +851,12 @@ if __name__ == "__main__":
     if "--install-desktop" in sys.argv[1:]:
         print(install_desktop())
         raise SystemExit(0)
+    if sys.platform.startswith("linux") and getattr(sys, "frozen", False):
+        try:
+            install_desktop()
+        except OSError as exc:
+            log_check_error(exc)
     window = tk.Tk(className=APP_CLASS)
     Launcher(window)
+    window.after(1000, cleanup_previous)
     window.mainloop()

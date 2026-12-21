@@ -209,6 +209,26 @@ def apply_update(target, staged, digest):
             pass
 
 
+
+def cleanup_previous():
+    """
+    Remove the backup after the packaged launcher starts.
+
+    Args:
+    - None
+
+    Returns:
+    - None
+    """
+    if not getattr(sys, "frozen", False):
+        return
+    target = Path(sys.executable).resolve()
+    backup = target.with_name(target.name + ".previous")
+    try:
+        backup.unlink(missing_ok=True)
+    except OSError as exc:
+        log_check_error(exc)
+
 def helper_main():
     """
     Handle update helper arguments.

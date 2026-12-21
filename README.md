@@ -50,7 +50,7 @@ Every push to `main` runs tests and builds Windows and Linux x64 executables wit
 
 Download the executable for your platform from [Releases](https://github.com/PeterBartos157/MinecraftLauncher/releases). On Linux, run `chmod +x MinecraftLauncher-linux` before starting it. Put the executable in a folder you can write to.
 
-The packaged launcher checks the latest release on startup and compares its embedded commit SHA. If it differs, the launcher downloads the matching executable, verifies its SHA-256 against the release manifest, and restarts automatically when idle. Updates are deferred while Minecraft is running. A separate helper replaces the executable and keeps the previous copy as `.previous`. Update errors are logged in the launcher's data directory under `updates/`. The checksum verifies download integrity using the repository's published manifest. Releases are not code-signed.
+The packaged launcher checks the latest release on startup and compares its embedded commit SHA. If it differs, the launcher downloads the matching executable, verifies its SHA-256 against the release manifest, and restarts automatically when idle. Updates are deferred while Minecraft is running. A separate helper replaces the executable and temporarily keeps a `.previous` backup. The new launcher removes it after starting successfully. Update errors are logged in the launcher's data directory under `updates/`. The checksum verifies download integrity using the repository's published manifest. Releases are not code-signed.
 
 The source scripts and Git checkouts do not self-modify. Update a clean development checkout with `git pull --ff-only`. The first standalone version containing the updater must be downloaded manually from Releases.
 
@@ -67,6 +67,7 @@ chmod +x MinecraftLauncher-linux
 ./MinecraftLauncher-linux --install-desktop
 ```
 
+Packaged Linux builds also register the desktop entry automatically at startup.
 This creates a per-user desktop entry and icon. Launch **Minecraft Launcher**
 from the application menu to use the matching taskbar identity. Rerun the
 command if you move the executable. For source runs, use

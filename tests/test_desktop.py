@@ -25,6 +25,7 @@ class DesktopTests(unittest.TestCase):
             with patch.dict(os.environ, {"XDG_DATA_HOME": tmp}), patch("sys.platform", "linux"):
                 entry = install_desktop()
             content = entry.read_text()
+            self.assertEqual(entry.name, "MinecraftLauncher.desktop")
             self.assertIn("StartupWMClass=MinecraftLauncher", content)
             self.assertIn("Name=Minecraft Launcher", content)
             icon = Path(tmp) / "icons/hicolor/256x256/apps/minecraft-offline-launcher.png"

@@ -13,6 +13,27 @@ from launcher import updater
 
 class UpdaterTests(unittest.TestCase):
     """Test release staging and checksum validation."""
+    def test_removes_previous_after_start(self):
+        """
+        Verify the packaged launcher removes its backup.
+
+        Args:
+        - None
+
+        Returns:
+        - None
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "launcher"
+            backup = Path(tmp) / "launcher.previous"
+            target.write_bytes(b"current")
+            backup.write_bytes(b"previous")
+            with patch.object(updater.sys, "frozen", True, create=True), \
+                 patch.object(updater.sys, "executable", str(target)):
+                updater.cleanup_previous()
+            self.assertFalse(backup.exists())
+            self.assertEqual(target.read_bytes(), b"current")
+
     def test_source_build_skips_network(self):
         """
         Verify source build skips network.
