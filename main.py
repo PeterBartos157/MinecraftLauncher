@@ -7,6 +7,7 @@ from tkinter import ttk
 from launcher.art import landscape
 from launcher.icons import icon
 from launcher.processes import stop_process
+from launcher.updater import stage_update, handoff, helper_main, log_check_error
 from launcher.picker import VersionPicker
 from launcher.dialog import Dialog
 from launcher.delete import delete_version
@@ -39,6 +40,7 @@ class Launcher:
         self.name_popup = None
         self.game_process = None
         self.closing_launcher = False
+        self.pending_update = None
         self.icons = {name: icon(window, name) for name in ("player", "add", "remove")}
         try:
             config = read_json(self.config_path) if self.config_path.exists() else {}
@@ -63,6 +65,31 @@ class Launcher:
         self.update_bar()
         window.after(100, self.poll)
         self.refresh_catalog()
+        self.window.after(700, self.check_launcher_update)
+
+    def check_launcher_update(self):
+        def worker():
+            try:
+                update = stage_update()
+                if update:
+                    self.events.put(("launcher_update", update))
+            except Exception as exc:
+                log_check_error(exc)
+        threading.Thread(target=worker, daemon=True).start()
+
+    def apply_pending_update(self):
+        if not self.pending_update:
+            return
+        if self.busy or self.game_process or self.picker or self.dialog or self.name_popup:
+            self.window.after(2000, self.apply_pending_update)
+            return
+        try:
+            handoff(*self.pending_update)
+        except OSError as exc:
+            self.pending_update = None
+            self.show_dialog("Launcher update", f"Could not start the updater: {exc}", danger=True)
+            return
+        self.window.destroy()
 
     def label(self, parent, text=None, variable=None, size=14, color=TEXT, bold=False, bg=CARD, **kw):
         return tk.Label(parent, text=text, textvariable=variable, bg=bg, fg=color,
@@ -390,7 +417,11 @@ class Launcher:
         try:
             while True:
                 kind, value = self.events.get_nowait()
-                if kind == "game_started":
+                if kind == "launcher_update":
+                    self.pending_update = value
+                    self.status.set("Launcher update ready. Restarting when idle…")
+                    self.window.after(1000, self.apply_pending_update)
+                elif kind == "game_started":
                     self.game_process = value
                     self.busy = False
                     self.progress.stop()
@@ -450,6 +481,8 @@ class Launcher:
 
 
 if __name__ == "__main__":
+    if helper_main():
+        raise SystemExit(0)
     window = tk.Tk()
     Launcher(window)
     window.mainloop()

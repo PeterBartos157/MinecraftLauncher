@@ -1,0 +1,154 @@
+"""GitHub release updates for standalone PyInstaller builds."""
+import hashlib
+import json
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from pathlib import Path
+
+from .build_info import BUILD_COMMIT
+from .core import state_directory
+
+REPOSITORY = "PeterBartos157/MinecraftLauncher"
+API = f"https://api.github.com/repos/{REPOSITORY}/releases/latest"
+
+
+def asset_name():
+    if platform.machine().lower() not in ("amd64", "x86_64"):
+        return None
+    if sys.platform == "win32":
+        return "MinecraftLauncher-windows.exe"
+    if sys.platform.startswith("linux"):
+        return "MinecraftLauncher-linux"
+    return None
+
+
+def get_url(url):
+    request = urllib.request.Request(url, headers={"User-Agent": "MinecraftLauncher-Updater",
+                                                  "Accept": "application/vnd.github+json"})
+    return urllib.request.urlopen(request, timeout=20)
+
+
+def sha256(path):
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as file:
+        while chunk := file.read(1024 * 1024):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def release_url(tag, name):
+    return f"https://github.com/{REPOSITORY}/releases/download/{tag}/{name}"
+
+
+def stage_update():
+    """Return a verified staged executable, or None for source/current builds."""
+    name = asset_name()
+    if not getattr(sys, "frozen", False) or not BUILD_COMMIT or not name:
+        return None
+    with get_url(API) as response:
+        release = json.load(response)
+    tag = release.get("tag_name", "")
+    match = re.fullmatch(r"build-([0-9a-f]{40})", tag)
+    if not match or match[1] == BUILD_COMMIT or release.get("draft") or release.get("prerelease"):
+        return None
+    assets = {a["name"] for a in release.get("assets", [])}
+    if name not in assets or "update-manifest.json" not in assets:
+        raise ValueError("Release is missing update assets")
+    with get_url(release_url(tag, "update-manifest.json")) as response:
+        manifest = json.load(response)
+    digest = manifest.get("files", {}).get(name, "")
+    if manifest.get("commit") != match[1] or not re.fullmatch(r"[0-9a-f]{64}", digest):
+        raise ValueError("Invalid update manifest")
+    target = Path(sys.executable).resolve()
+    staged = target.with_name(f".{target.name}.{match[1]}.new")
+    if staged.is_file() and sha256(staged) == digest:
+        return staged, digest
+    fd, temp = tempfile.mkstemp(prefix=".launcher-download-", dir=target.parent)
+    try:
+        with os.fdopen(fd, "wb") as out, get_url(release_url(tag, name)) as response:
+            shutil.copyfileobj(response, out, length=1024 * 1024)
+        if sha256(temp) != digest:
+            raise ValueError("Update checksum mismatch")
+        if os.name != "nt":
+            os.chmod(temp, 0o755)
+        os.replace(temp, staged)
+    finally:
+        if os.path.exists(temp):
+            os.unlink(temp)
+    return staged, digest
+
+
+def independent_env():
+    return {**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"}
+
+
+def handoff(staged, digest):
+    """Run a separate copy of the executable so Windows can replace the original."""
+    target = Path(sys.executable).resolve()
+    helper_dir = Path(tempfile.mkdtemp(prefix="minecraft-launcher-update-"))
+    helper = helper_dir / target.name
+    shutil.copy2(target, helper)
+    subprocess.Popen([str(helper), "--apply-update", str(target), str(staged), digest],
+                     env=independent_env())
+
+
+def apply_update(target, staged, digest):
+    """Called only by the independent helper process."""
+    target, staged = Path(target), Path(staged)
+    log_dir = state_directory() / "updates"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    backup = target.with_name(target.name + ".previous")
+    replaced = False
+    try:
+        if not re.fullmatch(r"[0-9a-f]{64}", digest) or sha256(staged) != digest:
+            raise ValueError("Update checksum mismatch")
+        if staged.parent.resolve() != target.parent.resolve() or staged == target:
+            raise ValueError("Invalid update location")
+        shutil.copy2(target, backup)
+        deadline = time.monotonic() + 60
+        while True:
+            try:
+                os.replace(staged, target)
+                replaced = True
+                break
+            except PermissionError:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.5)
+        subprocess.Popen([str(target)], env=independent_env())
+    except Exception as exc:
+        (log_dir / "update.log").write_text(str(exc), encoding="utf-8")
+        if replaced and backup.exists():
+            try:
+                shutil.copy2(backup, target)
+            except OSError:
+                pass
+        try:
+            subprocess.Popen([str(target)], env=independent_env())
+        except OSError:
+            pass
+
+
+def helper_main():
+    if len(sys.argv) > 1 and sys.argv[1] == "--apply-update":
+        if len(sys.argv) != 5:
+            raise SystemExit(2)
+        apply_update(*sys.argv[2:])
+        return True
+    return False
+
+
+def log_check_error(error):
+    try:
+        folder = state_directory() / "updates"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "check.log").write_text(str(error), encoding="utf-8")
+    except OSError:
+        pass

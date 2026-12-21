@@ -39,3 +39,17 @@ The launcher generates the standard offline UUID from the name. Single-player an
 ```bash
 python3 -m unittest discover -s tests -v
 ```
+
+## Launch scripts
+
+From the source folder run `./run.sh` on Linux or `.\run.ps1` in PowerShell. These run `main.py` with the installed Python interpreter.
+
+## Standalone builds and automatic updates
+
+Every push to `main` runs tests and builds Windows and Linux x64 executables with PyInstaller. The [release workflow](.github/workflows/release.yml) publishes successful builds as GitHub Releases tagged with the commit SHA. GitHub Actions needs permission to write repository contents and create releases.
+
+Download the executable for your platform from [Releases](https://github.com/PeterBartos157/MinecraftLauncher/releases). On Linux, run `chmod +x MinecraftLauncher-linux` before starting it. Put the executable in a folder you can write to.
+
+The packaged launcher checks the latest release on startup and compares its embedded commit SHA. If it differs, the launcher downloads the matching executable, verifies its SHA-256 against the release manifest, and restarts automatically when idle. Updates are deferred while Minecraft is running. A separate helper replaces the executable and keeps the previous copy as `.previous`. Update errors are logged in the launcher's data directory under `updates/`. The checksum verifies download integrity using the repository's published manifest. Releases are not code-signed.
+
+The source scripts and Git checkouts do not self-modify. Update a clean development checkout with `git pull --ff-only`. The first standalone version containing the updater must be downloaded manually from Releases.
