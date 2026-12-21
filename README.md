@@ -57,7 +57,8 @@ The source scripts and Git checkouts do not self-modify. Update a clean developm
 ## Linux taskbar title and icon
 
 The window title is `APP_TITLE` in `launcher/desktop.py`. The window class is
-`APP_CLASS`. Replace `app.png` to change the window icon and `app.ico` for the
+`APP_CLASS` is Tk's title-cased class and `APP_ID` is the desktop entry ID.
+Replace `app.png` to change the window icon and `app.ico` for the
 Windows executable icon. Rebuild the release after changing these files.
 
 On Linux, move the executable to its permanent location, then run
@@ -72,3 +73,23 @@ This creates a per-user desktop entry and icon. Launch **Minecraft Launcher**
 from the application menu to use the matching taskbar identity. Rerun the
 command if you move the executable. For source runs, use
 `python3 main.py --install-desktop`.
+
+## Windows verification
+
+GitHub Actions runs the unit tests on Windows and Linux, builds both executables,
+and starts the Windows executable in a smoke test before publishing. Pull requests
+to `main` run checks without publishing.
+
+To test a downloaded Windows build locally in PowerShell, run
+
+```powershell
+$report = Join-Path $env:TEMP "launcher-smoke.txt"
+$p = Start-Process .\MinecraftLauncher-windows.exe `
+    -ArgumentList "--smoke-test `"$report`"" -Wait -PassThru
+$p.ExitCode
+Get-Content $report
+```
+
+Exit code 0 means the packaged interface initialized. Also test a real game
+launch on Windows, including Java installation, version downloads, closing the
+game, and updating from an older release.

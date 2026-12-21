@@ -3,9 +3,11 @@ name: Build and publish launcher
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
 
 concurrency:
-  group: launcher-release-main
+  group: launcher-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -13,7 +15,10 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-22.04
+    strategy:
+      matrix:
+        os: [ubuntu-22.04, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v5
@@ -46,6 +51,22 @@ jobs:
       - name: Build standalone executable
         shell: bash
         run: python -m PyInstaller --clean --noconfirm --onefile --windowed --name "${{ matrix.name }}" ${{ matrix.icon }} main.py
+      - name: Smoke-test Windows executable
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $report = Join-Path $env:RUNNER_TEMP "launcher-smoke.txt"
+          $arguments = "--smoke-test `"$report`""
+          $process = Start-Process -FilePath "dist/MinecraftLauncher-windows.exe" `
+            -ArgumentList $arguments -PassThru
+          if (!$process.WaitForExit(60000)) {
+            taskkill /PID $process.Id /T /F
+            throw "Windows executable smoke test timed out."
+          }
+          if (Test-Path $report) { Get-Content $report }
+          if ($process.ExitCode -ne 0 -or !(Test-Path $report)) {
+            throw "Windows executable smoke test failed."
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.name }}
@@ -53,6 +74,7 @@ jobs:
           if-no-files-found: error
 
   publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-22.04
     permissions:

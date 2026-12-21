@@ -5,7 +5,9 @@ import sys
 import tkinter as tk
 from pathlib import Path
 
-APP_CLASS = "MinecraftLauncher"
+# Tk title-cases the class, while the application name preserves its spelling.
+APP_ID = "MinecraftLauncher"
+APP_CLASS = "Minecraftlauncher"
 APP_TITLE = "Minecraft Launcher"
 
 
@@ -76,11 +78,12 @@ def install_desktop():
     if not getattr(sys, "frozen", False):
         command.append(resource_path("main.py"))
     executable = " ".join(desktop_quote(part) for part in command)
-    entry = applications / f"{APP_CLASS}.desktop"
+    entry = applications / f"{APP_ID}.desktop"
     legacy = applications / "minecraft-launcher.desktop"
     if legacy.is_file():
         old = legacy.read_text(encoding="utf-8")
-        if f"StartupWMClass={APP_CLASS}" in old and "minecraft-offline-launcher.png" in old:
+        old_classes = (f"StartupWMClass={APP_CLASS}", f"StartupWMClass={APP_ID}")
+        if any(value in old for value in old_classes) and "minecraft-offline-launcher.png" in old:
             legacy.unlink()
     entry.write_text(
         "[Desktop Entry]\n"

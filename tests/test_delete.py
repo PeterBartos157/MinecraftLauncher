@@ -44,10 +44,15 @@ class DeleteTests(unittest.TestCase):
             root = Path(tmp)
             (root / "versions").mkdir()
             (root / "outside").mkdir()
-            (root / "versions" / "link").symlink_to(root / "outside", target_is_directory=True)
-            for name in ("../outside", "..", "link"):
+            for name in ("../outside", ".."):
                 with self.assertRaises(ValueError):
                     delete_version(root, name)
+            try:
+                (root / "versions" / "link").symlink_to(root / "outside", target_is_directory=True)
+            except OSError:
+                self.skipTest("Creating symlinks requires additional permissions.")
+            with self.assertRaises(ValueError):
+                delete_version(root, "link")
             self.assertTrue((root / "outside").exists())
 
 

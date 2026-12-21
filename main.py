@@ -3,11 +3,14 @@
 import queue
 import subprocess
 import sys
+import tempfile
+import traceback
+from pathlib import Path
 import threading
 import tkinter as tk
 from tkinter import ttk
 
-from launcher.desktop import APP_CLASS, configure_window, install_desktop
+from launcher.desktop import APP_CLASS, APP_ID, configure_window, install_desktop
 from launcher.art import landscape
 from launcher.icons import icon
 from launcher.processes import stop_process
@@ -34,19 +37,22 @@ GREEN = "#62d9aa"
 
 class Launcher:
     """Manage the launcher window and background tasks."""
-    def __init__(self, window):
+    def __init__(self, window, root=None, state=None, start_background=True):
         """
         Initialize the interface.
 
         Args:
         - Tk: Root Tk window
+        - Path | None: Minecraft directory override
+        - Path | None: Launcher data override
+        - bool: Start background network checks
 
         Returns:
         - None
         """
         self.window = window
-        self.root = game_directory()
-        self.state = state_directory()
+        self.root = root if root is not None else game_directory()
+        self.state = state if state is not None else state_directory()
         self.config_path = self.state / "profiles.json"
         self.events = queue.Queue()
         self.busy = False
@@ -82,8 +88,9 @@ class Launcher:
         self.build()
         self.update_bar()
         window.after(100, self.poll)
-        self.refresh_catalog()
-        self.window.after(700, self.check_launcher_update)
+        if start_background:
+            self.refresh_catalog()
+            self.window.after(700, self.check_launcher_update)
 
     def check_launcher_update(self):
         """
@@ -845,9 +852,47 @@ class Launcher:
         self.window.after(100, self.poll)
 
 
+def smoke_test(report):
+    """
+    Start the packaged interface without network access.
+
+    Args:
+    - Path: Destination for the test report
+
+    Returns:
+    - int
+    """
+    window = None
+    errors = []
+    try:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            window = tk.Tk(baseName=APP_ID, className=APP_CLASS)
+            window.report_callback_exception = lambda *exc: errors.append(
+                "".join(traceback.format_exception(*exc))
+            )
+            Launcher(window, root=root / "minecraft", state=root / "state", start_background=False)
+            window.update_idletasks()
+            window.update()
+            window.destroy()
+            window = None
+            if errors:
+                raise RuntimeError("\n".join(errors))
+        Path(report).write_text("Launcher UI smoke test passed.\n", encoding="utf-8")
+        return 0
+    except Exception:
+        Path(report).write_text(traceback.format_exc(), encoding="utf-8")
+        return 1
+    finally:
+        if window is not None:
+            window.destroy()
+
+
 if __name__ == "__main__":
     if helper_main():
         raise SystemExit(0)
+    if len(sys.argv) == 3 and sys.argv[1] == "--smoke-test":
+        raise SystemExit(smoke_test(sys.argv[2]))
     if "--install-desktop" in sys.argv[1:]:
         print(install_desktop())
         raise SystemExit(0)
@@ -856,7 +901,7 @@ if __name__ == "__main__":
             install_desktop()
         except OSError as exc:
             log_check_error(exc)
-    window = tk.Tk(className=APP_CLASS)
+    window = tk.Tk(baseName=APP_ID, className=APP_CLASS)
     Launcher(window)
     window.after(1000, cleanup_previous)
     window.mainloop()
