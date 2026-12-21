@@ -12,7 +12,18 @@ GREEN = "#62d9aa"
 
 
 class VersionList(tk.Frame):
+    """Display a scrollable list of versions."""
     def __init__(self, parent, on_select):
+        """
+        Initialize the interface.
+
+        Args:
+        - Misc: Parent widget
+        - Callable: Selection callback
+
+        Returns:
+        - None
+        """
         super().__init__(parent, bg=BG)
         self.on_select = on_select
         self.rows = []
@@ -33,16 +44,45 @@ class VersionList(tk.Frame):
         self.canvas.configure(yscrollincrement=ROW)
 
     def scrolled(self, first, last):
+        """
+        Update the scrollbar after scrolling.
+
+        Args:
+        - str: First visible fraction
+        - str: Last visible fraction
+
+        Returns:
+        - None
+        """
         self.scroll.set(first, last)
         if not self.redraw_pending:
             self.redraw_pending = True
             self.after_idle(self.redraw)
 
     def redraw(self):
+        """
+        Redraw visible version rows.
+
+        Args:
+        - None
+
+        Returns:
+        - None
+        """
         self.redraw_pending = False
         self.draw()
 
     def set_rows(self, rows, selected):
+        """
+        Replace the displayed version rows.
+
+        Args:
+        - list: Version rows
+        - str: Selected row ID
+
+        Returns:
+        - None
+        """
         self.rows = rows
         self.selected = selected
         self.canvas.configure(scrollregion=(0, 0, 1, len(rows) * ROW))
@@ -50,6 +90,15 @@ class VersionList(tk.Frame):
         self.reveal()
 
     def draw(self):
+        """
+        Draw visible version rows.
+
+        Args:
+        - None
+
+        Returns:
+        - None
+        """
         c = self.canvas
         c.delete("all")
         width = max(c.winfo_width(), 280)
@@ -70,11 +119,21 @@ class VersionList(tk.Frame):
             else:
                 c.create_line(20, y + 12, 20, y + 21, 16, y + 17, fill=color, width=2)
                 c.create_line(20, y + 21, 24, y + 17, fill=color, width=2)
-            c.create_text(39, y + ROW / 2, text=version, anchor="w", fill=TEXT, font=("Arial", -14, "bold"))
+            c.create_text(39, y + ROW / 2, text=version, anchor="w", fill=TEXT, font=("Arial",
+                -14, "bold"))
             c.create_text(width - 10, y + ROW / 2, text="Installed" if installed else kind,
                           anchor="e", fill=color, font=("Arial", -12))
 
     def reveal(self):
+        """
+        Scroll to the selected row.
+
+        Args:
+        - None
+
+        Returns:
+        - None
+        """
         index = next((i for i, row in enumerate(self.rows) if row[0] == self.selected), None)
         if index is None or not self.rows:
             return
@@ -85,6 +144,15 @@ class VersionList(tk.Frame):
             self.canvas.yview_moveto(max(0, y - height / 2) / (len(self.rows) * ROW))
 
     def select(self, index):
+        """
+        Select a version or row.
+
+        Args:
+        - int: Row index
+
+        Returns:
+        - None
+        """
         if 0 <= index < len(self.rows):
             self.selected = self.rows[index][0]
             self.draw()
@@ -92,28 +160,90 @@ class VersionList(tk.Frame):
             self.on_select(self.selected)
 
     def click(self, event):
+        """
+        Select the clicked row.
+
+        Args:
+        - Event: Tk event
+
+        Returns:
+        - None
+        """
         self.canvas.focus_set()
         self.select(int(self.canvas.canvasy(event.y) // ROW))
 
     def move(self, delta):
+        """
+        Move the current row selection.
+
+        Args:
+        - int: Movement direction
+
+        Returns:
+        - str
+        """
         index = next((i for i, row in enumerate(self.rows) if row[0] == self.selected), -1)
         self.select(max(0, index + delta))
         return "break"
 
     def wheel(self, event):
+        """
+        Scroll using the mouse wheel.
+
+        Args:
+        - Event: Tk event
+
+        Returns:
+        - str
+        """
         self.canvas.yview_scroll(-2 if event.delta > 0 else 2, "units")
         return "break"
 
 
 def enable_edit_shortcuts(entry):
-    """Use familiar clipboard shortcuts on both Tk platforms."""
+    """
+    Bind common clipboard shortcuts.
+
+    Args:
+    - dict: Version metadata entry
+
+    Returns:
+    - None
+    """
     def select_all(event):
+        """
+        Select all entry text.
+
+        Args:
+        - Event: Tk event
+
+        Returns:
+        - str
+        """
         event.widget.selection_range(0, "end")
         event.widget.icursor("end")
         return "break"
 
     def clipboard(action):
+        """
+        Create a clipboard event handler.
+
+        Args:
+        - str: Clipboard operation
+
+        Returns:
+        - Callable
+        """
         def handle(event):
+            """
+            Perform the clipboard action.
+
+            Args:
+            - Event: Tk event
+
+            Returns:
+            - str
+            """
             widget = event.widget
             if action == "paste":
                 try:

@@ -4,7 +4,18 @@ from pathlib import Path
 
 
 def delete_version(root, version):
-    if not version or version in (".", "..") or Path(version).name != version or "/" in version or "\\" in version:
+    """
+    Delete one local version directory.
+
+    Args:
+    - Path: Minecraft directory
+    - str: Minecraft version ID
+
+    Returns:
+    - None
+    """
+    if not version or version in (".",
+        "..") or Path(version).name != version or "/" in version or "\\" in version:
         raise ValueError("Invalid version identifier")
     base = root / "versions"
     folder = base / version

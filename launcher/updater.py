@@ -20,6 +20,15 @@ API = f"https://api.github.com/repos/{REPOSITORY}/releases/latest"
 
 
 def asset_name():
+    """
+    Identify the platform release asset.
+
+    Args:
+    - None
+
+    Returns:
+    - str | None
+    """
     if platform.machine().lower() not in ("amd64", "x86_64"):
         return None
     if sys.platform == "win32":
@@ -30,12 +39,30 @@ def asset_name():
 
 
 def get_url(url):
+    """
+    Open a GitHub response.
+
+    Args:
+    - str: HTTPS URL
+
+    Returns:
+    - HTTPResponse
+    """
     request = urllib.request.Request(url, headers={"User-Agent": "MinecraftLauncher-Updater",
                                                   "Accept": "application/vnd.github+json"})
     return urllib.request.urlopen(request, timeout=20)
 
 
 def sha256(path):
+    """
+    Hash a file with SHA-256.
+
+    Args:
+    - Path: File path
+
+    Returns:
+    - str
+    """
     digest = hashlib.sha256()
     with Path(path).open("rb") as file:
         while chunk := file.read(1024 * 1024):
@@ -44,11 +71,29 @@ def sha256(path):
 
 
 def release_url(tag, name):
+    """
+    Build a release asset URL.
+
+    Args:
+    - str: Release tag
+    - str: Name to use
+
+    Returns:
+    - str
+    """
     return f"https://github.com/{REPOSITORY}/releases/download/{tag}/{name}"
 
 
 def stage_update():
-    """Return a verified staged executable, or None for source/current builds."""
+    """
+    Download and verify a newer build.
+
+    Args:
+    - None
+
+    Returns:
+    - tuple[Path, str] | None
+    """
     name = asset_name()
     if not getattr(sys, "frozen", False) or not BUILD_COMMIT or not name:
         return None
@@ -86,11 +131,29 @@ def stage_update():
 
 
 def independent_env():
+    """
+    Prepare an independent PyInstaller environment.
+
+    Args:
+    - None
+
+    Returns:
+    - dict
+    """
     return {**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"}
 
 
 def handoff(staged, digest):
-    """Run a separate copy of the executable so Windows can replace the original."""
+    """
+    Start the independent update helper.
+
+    Args:
+    - Path: Staged executable path
+    - str | None: Expected file checksum
+
+    Returns:
+    - None
+    """
     target = Path(sys.executable).resolve()
     helper_dir = Path(tempfile.mkdtemp(prefix="minecraft-launcher-update-"))
     helper = helper_dir / target.name
@@ -100,7 +163,17 @@ def handoff(staged, digest):
 
 
 def apply_update(target, staged, digest):
-    """Called only by the independent helper process."""
+    """
+    Replace the executable and restart it.
+
+    Args:
+    - Path: Destination path
+    - Path: Staged executable path
+    - str | None: Expected file checksum
+
+    Returns:
+    - None
+    """
     target, staged = Path(target), Path(staged)
     log_dir = state_directory() / "updates"
     log_dir.mkdir(parents=True, exist_ok=True)
@@ -137,6 +210,15 @@ def apply_update(target, staged, digest):
 
 
 def helper_main():
+    """
+    Handle update helper arguments.
+
+    Args:
+    - None
+
+    Returns:
+    - bool
+    """
     if len(sys.argv) > 1 and sys.argv[1] == "--apply-update":
         if len(sys.argv) != 5:
             raise SystemExit(2)
@@ -146,6 +228,15 @@ def helper_main():
 
 
 def log_check_error(error):
+    """
+    Record an update check error.
+
+    Args:
+    - Exception: Error to record
+
+    Returns:
+    - None
+    """
     try:
         folder = state_directory() / "updates"
         folder.mkdir(parents=True, exist_ok=True)

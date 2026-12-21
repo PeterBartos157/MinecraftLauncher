@@ -26,6 +26,16 @@ COLORS = {"h": "#75533a", "s": "#e9b88c", "d": "#334155", "b": "#5da9d6",
 
 
 def icon(master, name):
+    """
+    Create a pixel icon.
+
+    Args:
+    - Misc: Parent widget
+    - str: Name to use
+
+    Returns:
+    - PhotoImage
+    """
     image = tk.PhotoImage(master=master, width=16, height=16)
     for y, row in enumerate(PATTERNS[name]):
         for x, pixel in enumerate(row):

@@ -53,3 +53,21 @@ Download the executable for your platform from [Releases](https://github.com/Pet
 The packaged launcher checks the latest release on startup and compares its embedded commit SHA. If it differs, the launcher downloads the matching executable, verifies its SHA-256 against the release manifest, and restarts automatically when idle. Updates are deferred while Minecraft is running. A separate helper replaces the executable and keeps the previous copy as `.previous`. Update errors are logged in the launcher's data directory under `updates/`. The checksum verifies download integrity using the repository's published manifest. Releases are not code-signed.
 
 The source scripts and Git checkouts do not self-modify. Update a clean development checkout with `git pull --ff-only`. The first standalone version containing the updater must be downloaded manually from Releases.
+
+## Linux taskbar title and icon
+
+The window title is `APP_TITLE` in `launcher/desktop.py`. The window class is
+`APP_CLASS`. Replace `app.png` to change the window icon and `app.ico` for the
+Windows executable icon. Rebuild the release after changing these files.
+
+On Linux, move the executable to its permanent location, then run
+
+```bash
+chmod +x MinecraftLauncher-linux
+./MinecraftLauncher-linux --install-desktop
+```
+
+This creates a per-user desktop entry and icon. Launch **Minecraft Launcher**
+from the application menu to use the matching taskbar identity. Rerun the
+command if you move the executable. For source runs, use
+`python3 main.py --install-desktop`.

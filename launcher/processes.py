@@ -3,6 +3,15 @@ import subprocess
 
 
 def stop_process(process):
+    """
+    Stop a launcher-owned process.
+
+    Args:
+    - Popen: Owned process handle
+
+    Returns:
+    - None
+    """
     if process.poll() is not None:
         return
     process.terminate()

@@ -5,6 +5,17 @@ import tkinter as tk
 
 
 def landscape(master, scale=3, height=50):
+    """
+    Draw the pixel landscape.
+
+    Args:
+    - Misc: Parent widget
+    - int: Pixel zoom factor
+    - int: Image height
+
+    Returns:
+    - PhotoImage
+    """
     width = 300
     floor = height - 50
     rng = random.Random(42)
@@ -16,6 +27,17 @@ def landscape(master, scale=3, height=50):
         pixels.append([color] * width)
 
     def put(x, y, color):
+        """
+        Set a landscape pixel.
+
+        Args:
+        - int: Pixel column
+        - int: Pixel row
+        - str: Pixel color
+
+        Returns:
+        - None
+        """
         if 0 <= x < width and 0 <= y < height:
             pixels[y][x] = color
 
@@ -70,5 +92,6 @@ def landscape(master, scale=3, height=50):
             pixels[y][x] = tuple(int(c * (1 - opacity) + d * opacity)
                                  for c, d in zip(pixels[y][x], (15, 23, 38)))
     raw = bytes(channel for row in pixels for pixel in row for channel in pixel)
-    image = tk.PhotoImage(master=master, data=f"P6\n{width} {height}\n255\n".encode() + raw, format="PPM")
+    image = tk.PhotoImage(master=master, data=f"P6\n{width} {height}\n255\n".encode() + raw,
+        format="PPM")
     return image.zoom(scale, scale)

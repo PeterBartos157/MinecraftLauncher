@@ -1,3 +1,5 @@
+"""Test packaged update staging and validation."""
+
 import hashlib
 import io
 import json
@@ -10,12 +12,31 @@ from launcher import updater
 
 
 class UpdaterTests(unittest.TestCase):
+    """Test release staging and checksum validation."""
     def test_source_build_skips_network(self):
+        """
+        Verify source build skips network.
+
+        Args:
+        - None
+
+        Returns:
+        - None
+        """
         with patch.object(updater, "get_url") as get:
             self.assertIsNone(updater.stage_update())
             get.assert_not_called()
 
     def test_stages_verified_release(self):
+        """
+        Verify stages verified release.
+
+        Args:
+        - None
+
+        Returns:
+        - None
+        """
         commit = "a" * 40
         payload = b"standalone executable"
         digest = hashlib.sha256(payload).hexdigest()
@@ -38,6 +59,15 @@ class UpdaterTests(unittest.TestCase):
             self.assertEqual(target.read_bytes(), b"old")
 
     def test_rejects_bad_checksum(self):
+        """
+        Verify rejects bad checksum.
+
+        Args:
+        - None
+
+        Returns:
+        - None
+        """
         commit = "a" * 40
         name = "MinecraftLauncher-linux"
         responses = [

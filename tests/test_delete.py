@@ -1,3 +1,5 @@
+"""Test safe removal of local versions."""
+
 import tempfile
 import unittest
 from pathlib import Path
@@ -6,7 +8,17 @@ from launcher.delete import delete_version
 
 
 class DeleteTests(unittest.TestCase):
+    """Test version deletion safeguards."""
     def test_removes_only_version(self):
+        """
+        Verify removes only version.
+
+        Args:
+        - None
+
+        Returns:
+        - None
+        """
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             version = root / "versions" / "test"
@@ -19,6 +31,15 @@ class DeleteTests(unittest.TestCase):
             self.assertTrue(saves.exists())
 
     def test_rejects_traversal_and_links(self):
+        """
+        Verify rejects traversal and links.
+
+        Args:
+        - None
+
+        Returns:
+        - None
+        """
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "versions").mkdir()

@@ -1,3 +1,5 @@
+"""Generate checksums for release executables."""
+
 import hashlib
 import json
 import os

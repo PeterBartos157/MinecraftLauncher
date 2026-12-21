@@ -29,11 +29,11 @@ jobs:
           - os: ubuntu-22.04
             name: MinecraftLauncher-linux
             artifact: dist/MinecraftLauncher-linux
-            icon: ''
+            icon: '--add-data app.png:.'
           - os: windows-latest
             name: MinecraftLauncher-windows
             artifact: dist/MinecraftLauncher-windows.exe
-            icon: '--icon app.ico'
+            icon: '--icon app.ico --add-data app.png:.'
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6

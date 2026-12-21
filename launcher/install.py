@@ -3,7 +3,6 @@ import hashlib
 import json
 import os
 import platform
-import shutil
 import tarfile
 import tempfile
 import urllib.parse
@@ -15,17 +14,48 @@ from .core import library_artifacts, safe_path, os_name
 
 
 def request(url):
+    """
+    Open an HTTPS response.
+
+    Args:
+    - str: HTTPS URL
+
+    Returns:
+    - HTTPResponse
+    """
     if not url.startswith("https://"):
         raise ValueError("Downloads require HTTPS")
-    return urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "PythonOfflineLauncher/1.0"}), timeout=60)
+    return urllib.request.urlopen(urllib.request.Request(url,
+        headers={"User-Agent": "PythonOfflineLauncher/1.0"}), timeout=60)
 
 
 def fetch_json(url):
+    """
+    Download and parse JSON.
+
+    Args:
+    - str: HTTPS URL
+
+    Returns:
+    - dict | list
+    """
     with request(url) as response:
         return json.load(response)
 
 
 def download(url, target, digest=None, algorithm="sha1"):
+    """
+    Download and verify a file.
+
+    Args:
+    - str: HTTPS URL
+    - Path: Destination path
+    - str | None: Expected file checksum
+    - str: Hash algorithm
+
+    Returns:
+    - None
+    """
     target.parent.mkdir(parents=True, exist_ok=True)
     fd, temp = tempfile.mkstemp(dir=target.parent)
     try:
@@ -43,6 +73,16 @@ def download(url, target, digest=None, algorithm="sha1"):
 
 
 def ensure_file(info, target):
+    """
+    Download a missing or incomplete file.
+
+    Args:
+    - dict: Download metadata
+    - Path: Destination path
+
+    Returns:
+    - None
+    """
     if target.is_file() and (not info.get("size") or target.stat().st_size == info["size"]):
         return
     if not info.get("url"):
@@ -51,6 +91,19 @@ def ensure_file(info, target):
 
 
 def prepare_game(root, state, version, data, report):
+    """
+    Prepare game files and assets.
+
+    Args:
+    - Path: Minecraft directory
+    - Path: Launcher data directory
+    - str: Minecraft version ID
+    - dict: Metadata or JSON data
+    - Callable: Progress callback
+
+    Returns:
+    - None
+    """
     report("Checking game files…")
     client = data.get("downloads", {}).get("client")
     if client:
@@ -81,18 +134,31 @@ def prepare_game(root, state, version, data, report):
             path = root / "assets/objects" / digest[:2] / digest
             if not path.is_file() or path.stat().st_size != obj["size"]:
                 report(f"Downloading assets {i}/{len(objects)}…")
-                download(f"https://resources.download.minecraft.net/{digest[:2]}/{digest}", path, digest)
+                download(f"https://resources.download.minecraft.net/{digest[:2]}/{digest}",
+                    path, digest)
     logging = data.get("logging", {}).get("client", {}).get("file")
     if logging:
         ensure_file(logging, safe_path(root / "assets/log_configs", logging["id"]))
 
 
 def install_java(state, major, report):
+    """
+    Install a private Java runtime.
+
+    Args:
+    - Path: Launcher data directory
+    - int: Java major version
+    - Callable: Progress callback
+
+    Returns:
+    - None
+    """
     machine = platform.machine().lower()
     arch = {"x86_64": "x64", "amd64": "x64", "aarch64": "aarch64", "arm64": "aarch64"}.get(machine)
     if not arch:
         raise RuntimeError(f"Unsupported Java architecture: {machine}")
-    query = urllib.parse.urlencode({"architecture": arch, "image_type": "jre", "os": os_name(), "vendor": "eclipse"})
+    query = urllib.parse.urlencode({"architecture": arch, "image_type": "jre", "os": os_name(),
+        "vendor": "eclipse"})
     releases = fetch_json(f"https://api.adoptium.net/v3/assets/latest/{major}/hotspot?{query}")
     if not releases:
         raise RuntimeError(f"No Temurin Java {major} runtime available for this platform")

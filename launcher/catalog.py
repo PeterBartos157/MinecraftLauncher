@@ -11,6 +11,15 @@ MANIFEST_URL = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
 
 
 def fetch_catalog(state):
+    """
+    Fetch and cache Mojang versions.
+
+    Args:
+    - Path: Launcher data directory
+
+    Returns:
+    - list[dict]
+    """
     data = fetch_json(MANIFEST_URL)
     entries = data.get("versions", [])
     if not entries or not all(isinstance(v, dict) and "id" in v and "url" in v for v in entries):
@@ -20,6 +29,15 @@ def fetch_catalog(state):
 
 
 def cached_catalog(state):
+    """
+    Read the cached version catalog.
+
+    Args:
+    - Path: Launcher data directory
+
+    Returns:
+    - list[dict]
+    """
     try:
         data = json.loads((state / "catalog.json").read_text(encoding="utf-8"))
         return data.get("versions", [])
@@ -28,6 +46,19 @@ def cached_catalog(state):
 
 
 def install_version(root, state, entry, report, reinstall=False):
+    """
+    Install or reinstall a version.
+
+    Args:
+    - Path: Minecraft directory
+    - Path: Launcher data directory
+    - dict: Version metadata entry
+    - Callable: Progress callback
+    - bool: Force a fresh client download
+
+    Returns:
+    - None
+    """
     version = entry["id"]
     if not re.fullmatch(r"[A-Za-z0-9._+\-]+", version) or version in (".", ".."):
         raise ValueError("Unsupported version identifier")
@@ -41,7 +72,8 @@ def install_version(root, state, entry, report, reinstall=False):
         path = Path(temp) / "version.json"
         download(entry["url"], path, entry.get("sha1"))
         data = json.loads(path.read_text(encoding="utf-8"))
-        if data.get("id") != version or not data.get("mainClass") or not data.get("downloads", {}).get("client"):
+        if data.get("id") != version or not data.get("mainClass") or not data.get("downloads",
+            {}).get("client"):
             raise ValueError("This historical version has unsupported launch metadata.")
         if data.get("inheritsFrom"):
             raise ValueError("Inherited versions are not supported.")

@@ -5,7 +5,17 @@ from .widgets import VersionList, enable_edit_shortcuts
 
 
 class VersionPicker(tk.Frame):
+    """Display the in-window version library."""
     def __init__(self, app):
+        """
+        Initialize the interface.
+
+        Args:
+        - Launcher: Launcher instance
+
+        Returns:
+        - None
+        """
         super().__init__(app.window, bg="#101923")
         self.app = app
         self.place(x=0, y=0, width=1200, height=800)
@@ -30,8 +40,10 @@ class VersionPicker(tk.Frame):
                           insertbackground="#eef4fa", relief="flat", font=("Arial", -16))
         search.place(x=20, y=80, width=680, height=34)
         enable_edit_shortcuts(search)
-        menu = tk.OptionMenu(panel, self.filter, "Releases", "Snapshots", "Historical", "All versions", "Installed")
-        menu.configure(bg="#243445", fg="#eef4fa", activebackground="#344a60", activeforeground="white",
+        menu = tk.OptionMenu(panel, self.filter, "Releases", "Snapshots", "Historical",
+            "All versions", "Installed")
+        menu.configure(bg="#243445", fg="#eef4fa", activebackground="#344a60",
+            activeforeground="white",
                        relief="flat", borderwidth=0, highlightthickness=0)
         menu["menu"].configure(bg="#243445", fg="white")
         menu.place(x=20, y=124, width=160, height=32)
@@ -39,7 +51,8 @@ class VersionPicker(tk.Frame):
         refresh.place(x=540, y=124, width=160, height=32)
         self.list = VersionList(panel, self.select)
         self.list.place(x=20, y=168, width=680, height=320)
-        app.label(panel, variable=self.summary, size=13, color="#a3b6c8", bg="#172331").place(x=20, y=496)
+        app.label(panel, variable=self.summary, size=13, color="#a3b6c8",
+            bg="#172331").place(x=20, y=496)
         self.reinstall = app.button(panel, "Reinstall", lambda: self.confirm_action("reinstall"))
         self.reinstall.configure(bg="#2867a3", activebackground="#347dbc", fg="white")
         self.reinstall.place(x=20, y=534, width=160, height=42)
@@ -53,21 +66,43 @@ class VersionPicker(tk.Frame):
         self.render()
         self.escape_binding = app.window.bind("<Escape>", lambda _: self.close(), add="+")
         self.tab_binding = app.window.bind("<Tab>", lambda e: self.traverse(e, 1), add="+")
-        self.backtab_binding = app.window.bind("<Shift-Tab>", lambda e: self.traverse(e, -1), add="+")
-        self.focusables = [close, search, menu, refresh, self.list.canvas, self.reinstall, self.delete, self.action]
+        self.backtab_binding = app.window.bind("<Shift-Tab>", lambda e: self.traverse(e, -1),
+            add="+")
+        self.focusables = [close, search, menu, refresh, self.list.canvas, self.reinstall,
+            self.delete, self.action]
         self.update_idletasks()
         self.grab_set()
         search.focus_set()
 
     def traverse(self, event, direction):
+        """
+        Move focus between dialog controls.
+
+        Args:
+        - Event: Tk event
+        - int: Focus direction
+
+        Returns:
+        - str
+        """
         widgets = [w for w in self.focusables
                    if "state" not in w.keys() or str(w.cget("state")) != "disabled"]
         if widgets:
-            index = widgets.index(event.widget) if event.widget in widgets else (-1 if direction > 0 else 0)
+            index = (widgets.index(event.widget) if event.widget in widgets
+                     else (-1 if direction > 0 else 0))
             widgets[(index + direction) % len(widgets)].focus_set()
         return "break"
 
     def close(self):
+        """
+        Close the version overlay.
+
+        Args:
+        - None
+
+        Returns:
+        - None
+        """
         self.app.window.unbind("<Escape>", self.escape_binding)
         self.app.window.unbind("<Tab>", self.tab_binding)
         self.app.window.unbind("<Shift-Tab>", self.backtab_binding)
@@ -77,6 +112,15 @@ class VersionPicker(tk.Frame):
         self.app.window.focus_set()
 
     def render(self):
+        """
+        Refresh the version list.
+
+        Args:
+        - None
+
+        Returns:
+        - None
+        """
         entries = self.app.entries()
         query, mode = self.search.get().strip().lower(), self.filter.get()
         rows = []
@@ -95,29 +139,58 @@ class VersionPicker(tk.Frame):
             rows.append((version, kind.replace("old_", "").title(), version in self.app.installed))
         shown = {r[0] for r in rows}
         if self.selected not in shown:
-            self.selected = next((v for v, _, installed in rows if installed), rows[0][0] if rows else "")
+            self.selected = next((v for v, _, installed in rows if installed),
+                rows[0][0] if rows else "")
             self.confirm = None
         self.list.set_rows(rows, self.selected)
         self.update_buttons()
         self.summary.set(f"{len(rows)} versions  ·  {len(self.app.installed)} installed")
 
     def select(self, version):
+        """
+        Select a version or row.
+
+        Args:
+        - str: Minecraft version ID
+
+        Returns:
+        - None
+        """
         self.selected = version
         self.confirm = None
         self.update_buttons()
         self.summary.set(version)
 
     def update_buttons(self):
+        """
+        Refresh version action buttons.
+
+        Args:
+        - None
+
+        Returns:
+        - None
+        """
         installed = self.selected in self.app.installed
         official = any(e.get("id") == self.selected for e in self.app.catalog)
         self.action.configure(text="Select version" if installed else "Install version",
                               state="normal" if self.selected and not self.app.busy else "disabled")
-        self.reinstall.configure(text="Confirm reinstall" if self.confirm == "reinstall" else "Reinstall",
+        label = "Confirm reinstall" if self.confirm == "reinstall" else "Reinstall"
+        self.reinstall.configure(text=label,
                                  state="normal" if installed and official else "disabled")
         self.delete.configure(text="Confirm delete" if self.confirm == "delete" else "Delete",
                               state="normal" if installed else "disabled")
 
     def accept(self):
+        """
+        Apply the selected version action.
+
+        Args:
+        - None
+
+        Returns:
+        - None
+        """
         if not self.selected:
             return
         version = self.selected
@@ -128,6 +201,15 @@ class VersionPicker(tk.Frame):
             self.app.start_install(version)
 
     def confirm_action(self, action):
+        """
+        Confirm a version maintenance action.
+
+        Args:
+        - str: Clipboard operation
+
+        Returns:
+        - None
+        """
         if self.confirm != action:
             self.confirm = action
             self.update_buttons()
