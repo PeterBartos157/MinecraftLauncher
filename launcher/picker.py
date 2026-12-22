@@ -1,6 +1,8 @@
 """In-window modal version selector."""
 import tkinter as tk
+from tkinter import ttk
 
+from .icons import icon
 from .widgets import VersionList, enable_edit_shortcuts
 
 
@@ -31,9 +33,12 @@ class VersionPicker(tk.Frame):
         self.filter = tk.StringVar(value="Releases")
         self.summary = tk.StringVar()
         self.confirm = None
-        app.label(panel, "Version library", size=26, bold=True, bg="#172331").place(x=20, y=15)
+        self.icons = {name: icon(panel, name, scale=1)
+                      for name in ("refresh", "reinstall", "remove", "select_dark", "download_dark")}
+        app.label(panel, "Version library", size=26, bold=True, bg="#172331").place(
+            x=20, y=12, height=40)
         app.label(panel, "Browse and install versions from Mojang", size=14,
-                  color="#a3b6c8", bg="#172331").place(x=20, y=48)
+                  color="#a3b6c8", bg="#172331").place(x=20, y=53)
         close = app.button(panel, "×", self.close)
         close.place(x=665, y=14, width=36, height=32)
         search = tk.Entry(panel, textvariable=self.search, bg="#243445", fg="#eef4fa",
@@ -48,19 +53,51 @@ class VersionPicker(tk.Frame):
         menu["menu"].configure(bg="#243445", fg="white")
         menu.place(x=20, y=124, width=160, height=32)
         refresh = app.button(panel, "Refresh catalog", app.refresh_catalog)
-        refresh.place(x=540, y=124, width=160, height=32)
+        refresh.configure(image=self.icons["refresh"], compound="left")
+        refresh.place(x=490, y=124, width=210, height=32)
         self.list = VersionList(panel, self.select)
         self.list.place(x=20, y=168, width=680, height=320)
         app.label(panel, variable=self.summary, size=13, color="#a3b6c8",
             bg="#172331").place(x=20, y=496)
-        self.reinstall = app.button(panel, "Reinstall", lambda: self.confirm_action("reinstall"))
-        self.reinstall.configure(bg="#2867a3", activebackground="#347dbc", fg="white")
-        self.reinstall.place(x=20, y=534, width=160, height=42)
-        self.delete = app.button(panel, "Delete", lambda: self.confirm_action("delete"))
-        self.delete.configure(bg="#b83e49", activebackground="#d14a56", fg="white")
-        self.delete.place(x=190, y=534, width=160, height=42)
-        self.action = app.button(panel, "Select version", self.accept, primary=True)
-        self.action.place(x=510, y=534, width=190, height=42)
+        # Use flat image backgrounds so the theme cannot add a raised border.
+        style = ttk.Style(panel)
+        if not hasattr(app, "library_button_backgrounds"):
+            app.library_button_backgrounds = {}
+        for name, background, hover, foreground in [
+            ("Reinstall", "#2867a3", "#347dbc", "white"),
+            ("Delete", "#b83e49", "#d14a56", "white"),
+            ("Action", "#62d9aa", "#8be7c3", "#172331"),
+        ]:
+            style_name = f"Library{name}.TButton"
+            element = f"Library{name}.background"
+            if element not in style.element_names():
+                images = []
+                for color in (background, hover):
+                    image = tk.PhotoImage(master=panel, width=2, height=2)
+                    image.put(color, to=(0, 0, 2, 2))
+                    images.append(image)
+                app.library_button_backgrounds[name] = images
+                style.element_create(element, "image", images[0],
+                                     ("disabled", images[0]), ("active", images[1]),
+                                     border=0, sticky="nsew")
+            style.layout(style_name, [(element, {"sticky": "nsew", "children": [
+                ("Button.padding", {"sticky": "nsew", "children": [
+                    ("Button.label", {"sticky": "nsew"})]})]})])
+            style.configure(style_name, background=background, foreground=foreground,
+                            font=("Arial", -16, "bold"), padding=(8, 4))
+            style.map(style_name, background=[("disabled", background), ("active", hover)],
+                      foreground=[("disabled", "#a3b6c8"), ("active", foreground)])
+        self.reinstall = ttk.Button(panel, text="Reinstall", style="LibraryReinstall.TButton",
+                                    image=self.icons["reinstall"], compound="left",
+                                    command=lambda: self.confirm_action("reinstall"))
+        self.reinstall.place(x=20, y=534, width=190, height=42)
+        self.delete = ttk.Button(panel, text="Delete", style="LibraryDelete.TButton",
+                                 image=self.icons["remove"], compound="left",
+                                 command=lambda: self.confirm_action("delete"))
+        self.delete.place(x=220, y=534, width=200, height=42)
+        self.action = ttk.Button(panel, text="Select version", style="LibraryAction.TButton",
+                                 command=self.accept)
+        self.action.place(x=470, y=534, width=230, height=42)
         self.search.trace_add("write", lambda *_: self.render())
         self.filter.trace_add("write", lambda *_: self.render())
         self.render()
@@ -174,6 +211,8 @@ class VersionPicker(tk.Frame):
         installed = self.selected in self.app.installed
         official = any(e.get("id") == self.selected for e in self.app.catalog)
         self.action.configure(text="Select version" if installed else "Install version",
+                              image=self.icons["select_dark" if installed else "download_dark"],
+                              compound="left",
                               state="normal" if self.selected and not self.app.busy else "disabled")
         label = "Confirm reinstall" if self.confirm == "reinstall" else "Reinstall"
         self.reinstall.configure(text=label,

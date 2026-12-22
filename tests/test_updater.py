@@ -12,6 +12,20 @@ from launcher import updater
 
 
 class UpdaterTests(unittest.TestCase):
+    def test_check_does_not_download_executable(self):
+        commit = "a" * 40
+        name = "MinecraftLauncher-linux"
+        release = {"tag_name": "build-" + commit,
+                   "assets": [{"name": name}, {"name": "update-manifest.json"}]}
+        manifest = {"commit": commit, "files": {name: "c" * 64}}
+        responses = [json.dumps(release).encode(), json.dumps(manifest).encode()]
+        with patch.object(updater.sys, "frozen", True, create=True), \
+             patch.object(updater, "BUILD_COMMIT", "b" * 40), \
+             patch.object(updater, "asset_name", return_value=name), \
+             patch.object(updater, "get_url", side_effect=[io.BytesIO(r) for r in responses]) as get:
+            self.assertEqual(updater.check_update(), ("build-" + commit, name, "c" * 64))
+            self.assertEqual(get.call_count, 2)
+
     """Test release staging and checksum validation."""
     def test_removes_previous_after_start(self):
         """

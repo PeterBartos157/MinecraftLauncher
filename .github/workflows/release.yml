@@ -46,7 +46,7 @@ jobs:
         with:
           python-version: '3.12'
           architecture: x64
-      - run: python -m pip install "pyinstaller>=6.9,<7"
+      - run: python -m pip install "pyinstaller>=6.9,<7" -r requirements.txt
       - run: python tools/stamp_build.py
       - name: Build standalone executable
         shell: bash

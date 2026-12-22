@@ -84,15 +84,15 @@ def release_url(tag, name):
     return f"https://github.com/{REPOSITORY}/releases/download/{tag}/{name}"
 
 
-def stage_update():
+def check_update():
     """
-    Download and verify a newer build.
+    Find an available packaged update and validate its manifest.
 
     Args:
     - None
 
     Returns:
-    - tuple[Path, str] | None
+    - tuple[str, str, str] | None
     """
     name = asset_name()
     if not getattr(sys, "frozen", False) or not BUILD_COMMIT or not name:
@@ -111,6 +111,27 @@ def stage_update():
     digest = manifest.get("files", {}).get(name, "")
     if manifest.get("commit") != match[1] or not re.fullmatch(r"[0-9a-f]{64}", digest):
         raise ValueError("Invalid update manifest")
+    return tag, name, digest
+
+
+def stage_update(update=None):
+    """
+    Download and verify an available build.
+
+    Args:
+    - tuple | None: Result of the update check
+
+    Returns:
+    - tuple[Path, str] | None
+    """
+    if update is None:
+        update = check_update()
+    if update is None:
+        return None
+    tag, name, digest = update
+    match = re.fullmatch(r"build-([0-9a-f]{40})", tag)
+    if not match or name != asset_name() or not re.fullmatch(r"[0-9a-f]{64}", digest):
+        raise ValueError("Invalid update")
     target = Path(sys.executable).resolve()
     staged = target.with_name(f".{target.name}.{match[1]}.new")
     if staged.is_file() and sha256(staged) == digest:

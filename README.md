@@ -4,13 +4,14 @@ A Python desktop launcher for Minecraft Java Edition on Ubuntu/Linux and Windows
 
 ## Run
 
-Use Python 3.12 or newer. On Ubuntu, install Tk if needed with `sudo apt install python3-tk`, then run
+Use Python 3.12 or newer. On Ubuntu, install Tk if needed with `sudo apt install python3-tk`. Install the Python dependencies, then run
 
 ```bash
+python3 -m pip install -r requirements.txt
 python3 main.py
 ```
 
-On Windows use `py -3 main.py`.
+On Windows use `py -3 -m pip install -r requirements.txt` and `py -3 main.py`.
 
 ## Launch bar
 
@@ -50,7 +51,7 @@ Every push to `main` runs tests and builds Windows and Linux x64 executables wit
 
 Download the executable for your platform from [Releases](https://github.com/PeterBartos157/MinecraftLauncher/releases). On Linux, run `chmod +x MinecraftLauncher-linux` before starting it. Put the executable in a folder you can write to.
 
-The packaged launcher checks the latest release on startup and compares its embedded commit SHA. If it differs, the launcher downloads the matching executable, verifies its SHA-256 against the release manifest, and restarts automatically when idle. Updates are deferred while Minecraft is running. A separate helper replaces the executable and temporarily keeps a `.previous` backup. The new launcher removes it after starting successfully. Update errors are logged in the launcher's data directory under `updates/`. The checksum verifies download integrity using the repository's published manifest. Releases are not code-signed.
+The packaged launcher checks the latest release on startup and compares its embedded commit SHA. If an update is available, it asks whether to install it. Choosing Yes downloads the matching executable, verifies its SHA-256 against the release manifest, and restarts when idle. Choosing No keeps the current version. Updates are deferred while Minecraft is running. A separate helper replaces the executable and temporarily keeps a `.previous` backup. The new launcher removes it after starting successfully. Update errors are logged in the launcher's data directory under `updates/`. The checksum verifies download integrity using the repository's published manifest. Releases are not code-signed.
 
 The source scripts and Git checkouts do not self-modify. Update a clean development checkout with `git pull --ff-only`. The first standalone version containing the updater must be downloaded manually from Releases.
 

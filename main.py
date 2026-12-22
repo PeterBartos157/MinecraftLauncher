@@ -15,8 +15,9 @@ from launcher.art import landscape
 from launcher.icons import icon
 from launcher.processes import stop_process
 from launcher.updater import (
-    stage_update, handoff, helper_main, log_check_error, cleanup_previous,
+    check_update, stage_update, handoff, helper_main, log_check_error, cleanup_previous,
 )
+from launcher.update_overlay import UpdateOverlay
 from launcher.picker import VersionPicker
 from launcher.dialog import Dialog
 from launcher.delete import delete_version
@@ -63,14 +64,20 @@ class Launcher:
         self.game_process = None
         self.closing_launcher = False
         self.pending_update = None
-        self.icons = {name: icon(window, name) for name in ("player", "add", "remove")}
+        self.update_overlay = None
+        self.icons = {name: icon(window, name)
+                      for name in ("player", "player_female", "add", "remove", "version",
+                                   "play", "stop")}
         try:
             config = read_json(self.config_path) if self.config_path.exists() else {}
         except (ValueError, OSError):
             config = {}
         saved = config.get("names", [])
         self.names = [n for n in saved if isinstance(n, str) and valid_name(n)][:5]
+        preferences = config.get("avatar_preferences", {})
+        self.avatar_preferences = preferences if isinstance(preferences, dict) else {}
         self.name = tk.StringVar(value=self.names[0] if self.names else "")
+        self.female_avatar = tk.BooleanVar(value=False)
         self.catalog = cached_catalog(self.state)
         self.installed = set(versions(self.root))
         selected = config.get("version", "")
@@ -90,7 +97,7 @@ class Launcher:
         window.after(100, self.poll)
         if start_background:
             self.refresh_catalog()
-            self.window.after(700, self.check_launcher_update)
+            self.window.after_idle(self.check_launcher_update)
 
     def check_launcher_update(self):
         """
@@ -102,6 +109,8 @@ class Launcher:
         Returns:
         - None
         """
+        self.update_overlay = UpdateOverlay(self)
+
         def worker():
             """
             Run the background task.
@@ -113,11 +122,29 @@ class Launcher:
             - None
             """
             try:
-                update = stage_update()
-                if update:
-                    self.events.put(("launcher_update", update))
+                self.events.put(("launcher_checked", check_update()))
             except Exception as exc:
                 log_check_error(exc)
+                self.events.put(("launcher_check_failed", None))
+        threading.Thread(target=worker, daemon=True).start()
+
+    def close_update_overlay(self):
+        if self.update_overlay is not None:
+            self.update_overlay.close()
+            self.update_overlay = None
+
+    def download_launcher_update(self, update):
+        """Download the update after the user accepts it."""
+        self.update_overlay = UpdateOverlay(self)
+        self.update_overlay.set_message("Downloading launcher update...")
+
+        def worker():
+            try:
+                self.events.put(("launcher_update", stage_update(update)))
+            except Exception as exc:
+                log_check_error(exc)
+                self.events.put(("launcher_download_failed", str(exc)))
+
         threading.Thread(target=worker, daemon=True).start()
 
     def apply_pending_update(self):
@@ -225,7 +252,9 @@ class Launcher:
         entry = tk.Entry(field, textvariable=self.name, bg=FIELD, fg=TEXT, insertbackground=TEXT,
                          relief="flat", borderwidth=0, font=("Arial", -18),
                          validate="key", validatecommand=limit)
-        entry.place(x=10, y=5, width=252, height=32)
+        self.player_icon = tk.Label(field, image=self.icons["player"], bg=FIELD, borderwidth=0)
+        self.player_icon.place(x=4, y=5, width=32, height=32)
+        entry.place(x=40, y=5, width=222, height=32)
         enable_edit_shortcuts(entry)
         self.name_arrow = tk.Button(field, text="▾", command=self.toggle_names, bg=FIELD, fg=TEXT,
                                     activebackground="#344a60", activeforeground=TEXT,
@@ -233,15 +262,25 @@ class Launcher:
                                     borderwidth=0, font=("Arial", -20), cursor="hand2")
         self.name_arrow.place(x=265, y=2, width=41, height=38)
         self.name_field = field
+        avatar_toggle = tk.Checkbutton(bar_, text="Female avatar", variable=self.female_avatar,
+                                       command=self.save_avatar, bg=CARD, fg=MUTED,
+                                       activebackground=CARD, activeforeground=TEXT,
+                                       selectcolor=FIELD, highlightthickness=0, borderwidth=0,
+                                       font=("Arial", -13), cursor="hand2")
+        avatar_toggle.place(x=24, y=86, height=26)
+        self.name.trace_add("write", lambda *_: self.sync_avatar())
+        self.sync_avatar()
         self.window.bind("<Button-1>", self.dismiss_names, add="+")
         self.label(bar_, "VERSION", size=13, color=MUTED, bold=True).place(x=358, y=14)
         self.version_button = self.button(bar_, "", self.open_picker, anchor="w", padx=12)
-        self.version_button.configure(textvariable=self.version_label)
+        self.version_button.configure(textvariable=self.version_label, image=self.icons["version"],
+                                      compound="left")
         self.version_button.place(x=358, y=38, width=360, height=44)
         self.play_button = self.button(bar_, "Enter the game", self.play, primary=True)
+        self.play_button.configure(image=self.icons["play"], compound="left")
         self.play_button.place(x=826, y=34, width=350, height=52)
-        self.label(bar_, variable=self.status, size=14, color=MUTED, wraplength=950,
-                   justify="left").place(x=24, y=99, width=1000, height=30)
+        self.label(bar_, variable=self.status, size=14, color=MUTED, wraplength=800,
+                   justify="left").place(x=358, y=99, width=800, height=30)
         style = ttk.Style(self.window)
         style.theme_use("clam")
         style.configure("Horizontal.TProgressbar", background=GREEN, troughcolor=FIELD)
@@ -276,7 +315,8 @@ class Launcher:
         if self.name_popup is not None:
             self.close_names()
             return
-        actions = [(name, "player", lambda n=name: self.choose_name(n)) for name in self.names]
+        actions = [(name, "player_female" if self.avatar_preferences.get(name.lower()) is True
+                    else "player", lambda n=name: self.choose_name(n)) for name in self.names]
         actions += [("Save current username", "add", self.save_from_menu),
                     ("Remove current username", "remove", self.remove_from_menu)]
         height = len(actions) * 38 + 32
@@ -398,6 +438,7 @@ class Launcher:
         running = self.game_process is not None
         can_play = not self.busy and (running or self.selected in self.installed)
         self.play_button.configure(text="Close game" if running else "Enter the game",
+                                   image=self.icons["stop" if running else "play"],
                                    bg="#b83e49" if running else GREEN,
                                    activebackground="#d14a56" if running else "#8be7c3",
                                    fg="white" if running else BG,
@@ -407,6 +448,20 @@ class Launcher:
             self.progress.place(x=1040, y=108, width=136, height=8)
         else:
             self.progress.place_forget()
+
+    def sync_avatar(self):
+        """Show the avatar preference for the current username."""
+        key = self.name.get().strip().lower()
+        female = self.avatar_preferences.get(key, self.avatar_preferences.get("", False)) is True
+        self.female_avatar.set(female)
+        self.player_icon.configure(image=self.icons["player_female" if female else "player"])
+
+    def save_avatar(self):
+        """Save the current username's avatar selection."""
+        key = self.name.get().strip().lower()
+        self.avatar_preferences[key] = self.female_avatar.get()
+        self.sync_avatar()
+        self.persist()
 
     def persist(self):
         """
@@ -418,7 +473,8 @@ class Launcher:
         Returns:
         - None
         """
-        write_json(self.config_path, {"names": self.names, "version": self.selected})
+        write_json(self.config_path, {"names": self.names, "version": self.selected,
+                                      "avatar_preferences": self.avatar_preferences})
 
     def show_dialog(self, title, message, choices=None, danger=False):
         """
@@ -787,7 +843,22 @@ class Launcher:
         try:
             while True:
                 kind, value = self.events.get_nowait()
-                if kind == "launcher_update":
+                if kind == "launcher_checked":
+                    self.close_update_overlay()
+                    if value:
+                        self.show_dialog("Launcher update", "A launcher update is available. "
+                                         "Would you like to update now?",
+                                         [("No", None, "secondary"),
+                                          ("Yes", lambda update=value:
+                                           self.download_launcher_update(update), "primary")])
+                elif kind == "launcher_check_failed":
+                    self.close_update_overlay()
+                elif kind == "launcher_download_failed":
+                    self.close_update_overlay()
+                    self.show_dialog("Launcher update", f"Could not download the update: {value}",
+                                     danger=True)
+                elif kind == "launcher_update":
+                    self.close_update_overlay()
                     self.pending_update = value
                     self.status.set("Launcher update ready. Restarting when idle…")
                     self.window.after(1000, self.apply_pending_update)
