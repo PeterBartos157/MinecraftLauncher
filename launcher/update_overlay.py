@@ -1,6 +1,7 @@
 """Blocking startup update progress display."""
 import math
 import tkinter as tk
+from .tk_images import photo_image
 
 
 class UpdateOverlay(tk.Frame):
@@ -10,17 +11,17 @@ class UpdateOverlay(tk.Frame):
         self.snapshot = None
         # Capture before placing the overlay so the launcher remains visible.
         try:
-            from PIL import ImageFilter, ImageGrab, ImageTk
+            from PIL import ImageFilter, ImageGrab
         except ImportError:
             ImageGrab = None
         app.window.update_idletasks()
-        if ImageGrab is not None and ImageTk is not None:
+        if ImageGrab is not None:
             try:
                 x, y = app.window.winfo_rootx(), app.window.winfo_rooty()
                 w, h = app.window.winfo_width(), app.window.winfo_height()
                 image = ImageGrab.grab(bbox=(x, y, x + w, y + h))
                 image = image.filter(ImageFilter.GaussianBlur(12))
-                self.snapshot = ImageTk.PhotoImage(image, master=app.window)
+                self.snapshot = photo_image(image, master=app.window)
             except (OSError, RuntimeError, tk.TclError):
                 pass
         super().__init__(app.window, bg="#101923")

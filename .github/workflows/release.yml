@@ -52,6 +52,14 @@ jobs:
       - name: Build standalone executable
         shell: bash
         run: python -m PyInstaller --clean --noconfirm --onefile --windowed --name "${{ matrix.name }}" ${{ matrix.icon }} --add-data "background:background" main.py
+      - name: Smoke-test Linux executable
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          report="$RUNNER_TEMP/launcher-smoke.txt"
+          xvfb-run -a dist/MinecraftLauncher-linux --smoke-test "$report"
+          cat "$report"
+          grep -q "Launcher UI smoke test passed" "$report"
       - name: Smoke-test Windows executable
         if: runner.os == 'Windows'
         shell: pwsh

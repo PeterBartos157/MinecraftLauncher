@@ -5,4 +5,4 @@ build/
 dist/
 *.spec
 release/
-MinecraftLauncher-linux
+MinecraftLauncher-linux*

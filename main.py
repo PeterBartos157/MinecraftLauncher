@@ -13,7 +13,8 @@ from tkinter import ttk
 from launcher.desktop import APP_CLASS, APP_ID, configure_window, install_desktop
 from launcher.art import landscape
 from launcher.backgrounds import background_files, starting_index, render_background, INTERVAL_MS
-from PIL import Image, ImageTk
+from PIL import Image
+from launcher.tk_images import photo_image
 from launcher.icons import icon
 from launcher.processes import stop_process, hidden_console_options
 from launcher.updater import (
@@ -106,11 +107,11 @@ class Launcher:
         while self.backgrounds:
             try:
                 rendered = render_background(self.backgrounds[self.background_index])
-                self.art = ImageTk.PhotoImage(rendered, master=scene)
+                self.art = photo_image(rendered, master=scene)
                 self.background_button_art = {}
                 for direction, x in (("prev", 992), ("next", 1090)):
                     crop = rendered.crop((x, 18, x + 90, 56))
-                    self.background_button_art[direction] = ImageTk.PhotoImage(
+                    self.background_button_art[direction] = photo_image(
                         Image.blend(crop, Image.new("RGB", crop.size, "#101923"), 0.5), master=scene)
                 break
             except (OSError, ValueError):
@@ -1005,7 +1006,10 @@ def smoke_test(report):
             window.report_callback_exception = lambda *exc: errors.append(
                 "".join(traceback.format_exception(*exc))
             )
-            Launcher(window, root=root / "minecraft", state=root / "state", start_background=False)
+            app = Launcher(window, root=root / "minecraft", state=root / "state", start_background=False)
+            if len(app.backgrounds) > 1:
+                app.next_background()
+                app.previous_background()
             window.update_idletasks()
             window.update()
             window.destroy()
