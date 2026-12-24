@@ -12,6 +12,8 @@ from tkinter import ttk
 
 from launcher.desktop import APP_CLASS, APP_ID, configure_window, install_desktop
 from launcher.art import landscape
+from launcher.backgrounds import background_files, starting_index, render_background, INTERVAL_MS
+from PIL import Image, ImageTk
 from launcher.icons import icon
 from launcher.processes import stop_process
 from launcher.updater import (
@@ -98,6 +100,46 @@ class Launcher:
         if start_background:
             self.refresh_catalog()
             self.window.after_idle(self.check_launcher_update)
+
+    def show_background(self, scene):
+        """Display the current image, skipping unreadable files."""
+        while self.backgrounds:
+            try:
+                rendered = render_background(self.backgrounds[self.background_index])
+                self.art = ImageTk.PhotoImage(rendered, master=scene)
+                self.background_button_art = {}
+                for direction, x in (("prev", 992), ("next", 1090)):
+                    crop = rendered.crop((x, 18, x + 90, 56))
+                    self.background_button_art[direction] = ImageTk.PhotoImage(
+                        Image.blend(crop, Image.new("RGB", crop.size, "#101923"), 0.5), master=scene)
+                break
+            except (OSError, ValueError):
+                self.backgrounds.pop(self.background_index)
+                if self.backgrounds:
+                    self.background_index %= len(self.backgrounds)
+        if self.art is None:
+            self.art = landscape(scene, scale=4, height=165)
+        scene.itemconfigure(self.background_item, image=self.art)
+        for direction, item in getattr(self, "background_button_items", {}).items():
+            scene.itemconfigure(item, image=self.background_button_art[direction])
+
+    def change_background(self, step):
+        """Move cyclically and restart the rotation interval."""
+        if self.background_timer is not None:
+            self.window.after_cancel(self.background_timer)
+            self.background_timer = None
+        if len(self.backgrounds) > 1:
+            self.background_index = (self.background_index + step) % len(self.backgrounds)
+            self.show_background(self.scene)
+            self.background_timer = self.window.after(INTERVAL_MS, self.next_background)
+
+    def next_background(self):
+        """Advance to the next image."""
+        self.change_background(1)
+
+    def previous_background(self):
+        """Return to the previous image."""
+        self.change_background(-1)
 
     def check_launcher_update(self):
         """
@@ -223,8 +265,27 @@ class Launcher:
         """
         scene = tk.Canvas(self.window, bg=BG, highlightthickness=0)
         scene.place(x=0, y=0, width=1200, height=660)
-        self.art = landscape(scene, scale=4, height=165)
-        scene.create_image(0, 0, image=self.art, anchor="nw")
+        self.backgrounds = background_files()
+        self.background_index = starting_index(len(self.backgrounds))
+        self.background_timer = None
+        self.art = None
+        self.background_button_art = {}
+        self.background_item = scene.create_image(0, 0, anchor="nw")
+        self.show_background(scene)
+        if len(self.backgrounds) > 1:
+            self.background_button_items = {}
+            for direction, x, label, command in (
+                ("prev", 992, "‹", self.previous_background),
+                ("next", 1090, "›", self.next_background),
+            ):
+                tag = "background_" + direction
+                self.background_button_items[direction] = scene.create_image(
+                    x, 18, image=self.background_button_art[direction], anchor="nw", tags=tag)
+                scene.create_text(x + 45, 37, text=label, fill=TEXT,
+                                  font=("Arial", -16, "bold"), tags=tag)
+                scene.tag_bind(tag, "<Button-1>", lambda _, fn=command: fn())
+                scene.tag_bind(tag, "<Enter>", lambda _: scene.configure(cursor="hand2"))
+                scene.tag_bind(tag, "<Leave>", lambda _: scene.configure(cursor=""))
         scene.create_text(40, 35, text="JAVA EDITION    /    OFFLINE MODE", fill=GREEN,
                           anchor="w", font=("Arial", -15, "bold"))
         scene.create_text(38, 78, text="Minecraft Launcher", fill=TEXT,
@@ -238,6 +299,8 @@ class Launcher:
             fill=MUTED,
                           font=("Arial", -13, "bold"))
         self.scene = scene
+        if len(self.backgrounds) > 1:
+            self.background_timer = self.window.after(INTERVAL_MS, self.next_background)
         self.hero_title_item = scene.create_text(58, 461, text="", anchor="w", fill=TEXT,
                           font=("Arial", -27, "bold"))
         self.hero_info_item = scene.create_text(58, 499, text="", anchor="w", fill=GREEN,

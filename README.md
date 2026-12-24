@@ -94,3 +94,11 @@ Get-Content $report
 Exit code 0 means the packaged interface initialized. Also test a real game
 launch on Windows, including Java installation, version downloads, closing the
 game, and updating from an older release.
+
+### Launcher backgrounds
+
+Place WebP, PNG or JPEG images in the `background/` directory. The launcher
+starts on a random image, advances every 15 seconds and loops through the list.
+Use the translucent Prev and Next buttons to switch images immediately. Portrait images are
+centered over a blurred background. The release workflow embeds the directory
+in the standalone executable, so users do not need a separate image folder.
