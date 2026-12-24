@@ -1,5 +1,11 @@
 """Stop a process started by this launcher."""
+import os
 import subprocess
+
+
+def hidden_console_options():
+    """Suppress the console window for Windows child processes."""
+    return {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
 
 
 def stop_process(process):

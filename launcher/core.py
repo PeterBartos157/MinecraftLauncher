@@ -7,6 +7,7 @@ import platform
 import re
 import shutil
 import subprocess
+from .processes import hidden_console_options
 import uuid
 from pathlib import Path
 
@@ -265,7 +266,7 @@ def java_major(executable):
     """
     try:
         proc = subprocess.run([str(executable), "-version"], capture_output=True, text=True,
-            timeout=15)
+            timeout=15, **hidden_console_options())
         match = re.search(r'(?:version\s+"|openjdk\s+)(\d+)(?:\.(\d+))?', proc.stderr + proc.stdout)
         if proc.returncode or not match:
             return None

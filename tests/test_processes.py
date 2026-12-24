@@ -3,12 +3,21 @@
 import subprocess
 import sys
 import unittest
+from unittest.mock import patch
 
-from launcher.processes import stop_process
+from launcher.processes import stop_process, hidden_console_options
 
 
 class ProcessTests(unittest.TestCase):
     """Test stopping launcher-owned processes."""
+    def test_console_options(self):
+        with patch("launcher.processes.os.name", "nt"), patch(
+            "launcher.processes.subprocess.CREATE_NO_WINDOW", 0x08000000, create=True
+        ):
+            self.assertEqual(hidden_console_options(), {"creationflags": 0x08000000})
+        with patch("launcher.processes.os.name", "posix"):
+            self.assertEqual(hidden_console_options(), {})
+
     def test_stops_owned_process(self):
         """
         Verify stops owned process.

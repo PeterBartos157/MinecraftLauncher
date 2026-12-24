@@ -15,7 +15,7 @@ from launcher.art import landscape
 from launcher.backgrounds import background_files, starting_index, render_background, INTERVAL_MS
 from PIL import Image, ImageTk
 from launcher.icons import icon
-from launcher.processes import stop_process
+from launcher.processes import stop_process, hidden_console_options
 from launcher.updater import (
     check_update, stage_update, handoff, helper_main, log_check_error, cleanup_previous,
 )
@@ -795,7 +795,7 @@ class Launcher:
             self.state.mkdir(parents=True, exist_ok=True)
             with (self.state / "game.log").open("w", encoding="utf-8") as log:
                 process = subprocess.Popen(command, cwd=self.root, stdout=log,
-                    stderr=subprocess.STDOUT)
+                    stderr=subprocess.STDOUT, **hidden_console_options())
             self.events.put(("game_started", process))
         except Exception as exc:
             self.events.put(("error", str(exc)))
