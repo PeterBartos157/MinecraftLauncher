@@ -122,5 +122,48 @@ class UpdaterTests(unittest.TestCase):
             self.assertEqual(list(Path(tmp).iterdir()), [])
 
 
+class WindowsUpdateFlowTests(unittest.TestCase):
+    def test_windows_asset_selection(self):
+        with patch.object(updater.sys, "platform", "win32"), \
+             patch.object(updater.platform, "machine", return_value="AMD64"):
+            self.assertEqual(updater.asset_name(), "MinecraftLauncher-windows.exe")
+
+    def test_retries_windows_sharing_violation(self):
+        locked = OSError("sharing violation")
+        locked.winerror = 32
+        with patch.object(updater.os, "replace", side_effect=[locked, None]) as replace, \
+             patch.object(updater.time, "sleep") as sleep:
+            updater.replace_when_unlocked("staged", "target")
+        self.assertEqual(replace.call_count, 2)
+        sleep.assert_called_once_with(0.5)
+
+    def test_restart_failure_restores_old_executable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target, staged = root / "launcher.exe", root / "launcher.new"
+            target.write_bytes(b"old")
+            staged.write_bytes(b"new")
+            digest = updater.sha256(staged)
+            with patch.object(updater, "state_directory", return_value=root / "state"), \
+                 patch.object(updater.subprocess, "Popen", side_effect=[OSError("restart failed"), None]):
+                updater.apply_update(target, staged, digest)
+            self.assertEqual(target.read_bytes(), b"old")
+            self.assertIn("restart failed", (root / "state/updates/update.log").read_text())
+
+    def test_successful_replacement_and_restart(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target, staged = root / "launcher.exe", root / "launcher.new"
+            target.write_bytes(b"old")
+            staged.write_bytes(b"new")
+            digest = updater.sha256(staged)
+            with patch.object(updater, "state_directory", return_value=root / "state"), \
+                 patch.object(updater.subprocess, "Popen") as start:
+                updater.apply_update(target, staged, digest)
+            self.assertEqual(target.read_bytes(), b"new")
+            self.assertEqual((root / "launcher.exe.previous").read_bytes(), b"old")
+            start.assert_called_once_with([str(target)], env=updater.independent_env())
+
+
 if __name__ == "__main__":
     unittest.main()

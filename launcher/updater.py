@@ -183,6 +183,21 @@ def handoff(staged, digest):
                      env=independent_env())
 
 
+def replace_when_unlocked(staged, target, timeout=60):
+    """Retry replacement while Windows is releasing the running executable."""
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            os.replace(staged, target)
+            return
+        except OSError as exc:
+            # Windows may report access denied, sharing violation or lock violation.
+            locked = isinstance(exc, PermissionError) or getattr(exc, "winerror", None) in (5, 32, 33)
+            if not locked or time.monotonic() >= deadline:
+                raise
+            time.sleep(0.5)
+
+
 def apply_update(target, staged, digest):
     """
     Replace the executable and restart it.
@@ -206,24 +221,20 @@ def apply_update(target, staged, digest):
         if staged.parent.resolve() != target.parent.resolve() or staged == target:
             raise ValueError("Invalid update location")
         shutil.copy2(target, backup)
-        deadline = time.monotonic() + 60
-        while True:
-            try:
-                os.replace(staged, target)
-                replaced = True
-                break
-            except PermissionError:
-                if time.monotonic() >= deadline:
-                    raise
-                time.sleep(0.5)
+        replace_when_unlocked(staged, target)
+        replaced = True
         subprocess.Popen([str(target)], env=independent_env())
     except Exception as exc:
-        (log_dir / "update.log").write_text(str(exc), encoding="utf-8")
+        message = str(exc)
         if replaced and backup.exists():
             try:
-                shutil.copy2(backup, target)
-            except OSError:
-                pass
+                os.replace(backup, target)
+            except OSError as rollback_error:
+                message += f"\nRollback failed: {rollback_error}"
+        try:
+            (log_dir / "update.log").write_text(message, encoding="utf-8")
+        except OSError:
+            pass
         try:
             subprocess.Popen([str(target)], env=independent_env())
         except OSError:
