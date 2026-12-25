@@ -83,7 +83,7 @@ COLORS = {"h": "#75533a", "s": "#e9b88c", "d": "#253445", "b": "#5da9d6",
           "p": "#df8bb7"}
 
 
-def icon(master, name, scale=2):
+def icon(master, name, scale=2, brightness=1.0):
     """
     Create a pixel icon.
 
@@ -99,5 +99,10 @@ def icon(master, name, scale=2):
     for y, row in enumerate(PATTERNS[name]):
         for x, pixel in enumerate(row):
             if pixel in COLORS:
-                image.put(COLORS[pixel], (x, y))
+                color = COLORS[pixel]
+                if brightness != 1.0:
+                    color = "#%02x%02x%02x" % tuple(
+                        max(0, min(255, round(int(color[i:i+2], 16) * brightness)))
+                        for i in (1, 3, 5))
+                image.put(color, (x, y))
     return image.zoom(scale, scale)

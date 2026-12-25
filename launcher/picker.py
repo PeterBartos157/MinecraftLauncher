@@ -20,14 +20,16 @@ class VersionPicker(tk.Frame):
         """
         super().__init__(app.window, bg="#101923")
         self.app = app
-        self.place(x=0, y=0, width=1200, height=800)
+        self.place(x=0, y=0, width=1200, height=660)
         self.lift()
         self.backdrop = tk.Canvas(self, bg="#101923", highlightthickness=0)
-        self.backdrop.place(x=0, y=0, width=1200, height=800)
+        self.backdrop.place(x=0, y=0, width=1200, height=660)
         self.background_item = self.backdrop.create_image(0, 0, image=app.art, anchor="nw")
-        self.backdrop.create_rectangle(0, 0, 1200, 800, fill="#101923", stipple="gray75", outline="")
+        self.backdrop.create_rectangle(
+            0, 0, 1200, 660, fill="#101923", stipple="gray75", outline=""
+        )
         panel = tk.Frame(self, bg="#172331", highlightthickness=1, highlightbackground="#40586e")
-        panel.place(x=240, y=105, width=720, height=590)
+        panel.place(x=240, y=35, width=720, height=590)
         self.selected = app.selected
         self.search = tk.StringVar()
         self.filter = tk.StringVar(value="Releases")
@@ -152,6 +154,7 @@ class VersionPicker(tk.Frame):
         self.grab_release()
         self.app.picker = None
         self.destroy()
+        self.app.restore_launch_bar()
         self.app.window.focus_set()
 
     def render(self):

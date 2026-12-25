@@ -76,6 +76,8 @@ class Launcher:
         self.icons = {name: icon(wndw, name)
                       for name in ("player", "player_female", "add", "remove", "version",
                                    "play", "stop")}
+        self.dim_play_icons = {name: icon(wndw, name, brightness=0.55)
+                               for name in ("play", "stop")}
         try:
             config = read_json(self.config_path) if self.config_path.exists() else {}
         except (ValueError, OSError):
@@ -134,6 +136,8 @@ class Launcher:
         scene.itemconfigure(self.background_item, image=self.art)
         if self.picker is not None:
             self.picker.update_background(self.art)
+        if self.update_overlay is not None:
+            self.update_overlay.update_background(self.art)
         for direction, item in getattr(self, "background_button_items", {}).items():
             scene.itemconfigure(item, image=self.background_button_art[direction])
 
@@ -322,6 +326,8 @@ class Launcher:
         self.hero_info_item = scene.create_text(58, 499, text="", anchor="w", fill=GREEN,
                           font=("Arial", -15))
         bar_ = tk.Frame(self.window, bg=CARD)
+        self.launch_bar = bar_
+        self.bar_appearance = []
         bar_.place(x=0, y=660, width=1200, height=140)
         tk.Frame(bar_, bg=GREEN).place(x=0, y=0, width=1200, height=2)
         self.label(bar_, "USERNAME", size=13, color=MUTED, bold=True).place(x=24, y=14)
@@ -533,11 +539,12 @@ class Launcher:
         running = self.game_process is not None
         can_play = not self.busy and (running or self.selected in self.installed)
         self.play_button.configure(text="Close game" if running else "Enter the game",
-                                   image=self.icons["stop" if running else "play"],
+                                   image=(self.dim_play_icons if self.bar_appearance else self.icons)
+                                   ["stop" if running else "play"],
                                    bg="#b83e49" if running else GREEN,
                                    activebackground="#d14a56" if running else "#8be7c3",
                                    fg="white" if running else BG,
-                                   state="normal" if can_play else "disabled")
+                                   state="normal" if can_play or self.bar_appearance else "disabled")
         self.version_button.configure(state="disabled" if self.busy or running else "normal")
         if self.busy:
             self.progress.place(x=1040, y=108, width=136, height=8)
@@ -666,6 +673,56 @@ class Launcher:
         self.name.set(self.names[0] if self.names else "")
         self.persist()
 
+    def dim_launch_bar(self):
+        """Dim the launch bar and disable its controls while the picker is open."""
+        if self.bar_appearance:
+            return
+
+        def visit(widget):
+            options = {}
+            keys = widget.keys()
+            for key in ("background", "foreground", "highlightbackground", "selectcolor",
+                        "disabledforeground", "disabledbackground"):
+                if key not in keys:
+                    continue
+                try:
+                    original = widget.cget(key)
+                    red, green, blue = widget.winfo_rgb(str(original))
+                except tk.TclError:
+                    continue
+                options[key] = original
+                color = "#%02x%02x%02x" % tuple(int(c / 257 * 0.55) for c in (red, green, blue))
+                widget.configure(**{key: color})
+            if widget is self.play_button:
+                # Tk's disabled button draws a stipple over the image on X11.
+                # The modal grab and empty command keep this button inactive.
+                options["image"] = widget.cget("image")
+                options["state"] = widget.cget("state")
+                options["command"] = widget.cget("command")
+                options["takefocus"] = widget.cget("takefocus")
+                name = "stop" if self.game_process is not None else "play"
+                widget.configure(image=self.dim_play_icons[name], state="normal",
+                                 command="", takefocus=0)
+            elif isinstance(widget, (tk.Button, tk.Entry, tk.Checkbutton)):
+                options["state"] = widget.cget("state")
+                if isinstance(widget, tk.Entry):
+                    options.setdefault("disabledbackground", widget.cget("disabledbackground"))
+                    widget.configure(disabledbackground=widget.cget("background"))
+                widget.configure(state="disabled")
+            self.bar_appearance.append((widget, options))
+            for child in widget.winfo_children():
+                visit(child)
+
+        visit(self.launch_bar)
+
+    def restore_launch_bar(self):
+        """Restore the launch bar's appearance and control states."""
+        for widget, options in self.bar_appearance:
+            if options and widget.winfo_exists():
+                widget.configure(**options)
+        self.bar_appearance.clear()
+        self.update_bar()
+
     def open_picker(self):
         """
         Open the version overlay.
@@ -683,6 +740,7 @@ class Launcher:
             return
         self.close_names()
         self.picker = VersionPicker(self)
+        self.dim_launch_bar()
 
     def set_version(self, version):
         """
