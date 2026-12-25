@@ -1,19 +1,21 @@
 """Run the desktop launcher and manage its interface."""
 
+import os
+import sys
 import queue
 import subprocess
-import sys
 import tempfile
 import traceback
-from pathlib import Path
 import threading
+from pathlib import Path
 import tkinter as tk
 from tkinter import ttk
+
+from PIL import Image
 
 from launcher.desktop import APP_CLASS, APP_ID, configure_window, install_desktop
 from launcher.art import landscape
 from launcher.backgrounds import background_files, starting_index, render_background, INTERVAL_MS
-from PIL import Image
 from launcher.tk_images import photo_image
 from launcher.icons import icon
 from launcher.processes import stop_process, hidden_console_options
@@ -30,6 +32,8 @@ from launcher.core import (game_directory, state_directory, versions, metadata,
                            read_json, write_json, launch_command)
 from launcher.install import install_java, prepare_game
 from launcher.catalog import cached_catalog, fetch_catalog, install_version
+from launcher.fabric import (cached_fabric_catalog, fetch_fabric_catalog, install_fabric,
+                             instance_directory)
 
 BG = "#101923"
 CARD = "#1c2937"
@@ -39,9 +43,10 @@ MUTED = "#a3b6c8"
 GREEN = "#62d9aa"
 
 
+# pylint: disable=W0718
 class Launcher:
     """Manage the launcher window and background tasks."""
-    def __init__(self, window, root=None, state=None, start_background=True):
+    def __init__(self, wndw, root=None, state=None, start_background=True):
         """
         Initialize the interface.
 
@@ -54,7 +59,7 @@ class Launcher:
         Returns:
         - None
         """
-        self.window = window
+        self.window = wndw
         self.root = root if root is not None else game_directory()
         self.state = state if state is not None else state_directory()
         self.config_path = self.state / "profiles.json"
@@ -68,7 +73,7 @@ class Launcher:
         self.closing_launcher = False
         self.pending_update = None
         self.update_overlay = None
-        self.icons = {name: icon(window, name)
+        self.icons = {name: icon(wndw, name)
                       for name in ("player", "player_female", "add", "remove", "version",
                                    "play", "stop")}
         try:
@@ -82,6 +87,8 @@ class Launcher:
         self.name = tk.StringVar(value=self.names[0] if self.names else "")
         self.female_avatar = tk.BooleanVar(value=False)
         self.catalog = cached_catalog(self.state)
+        self.fabric_catalog = cached_fabric_catalog(self.state, self.catalog)
+        self.fabric_error = None
         self.installed = set(versions(self.root))
         selected = config.get("version", "")
         fallback = next(iter(sorted(self.installed, reverse=True)), "")
@@ -90,20 +97,21 @@ class Launcher:
         self.version_label = tk.StringVar()
         self.hero_version = tk.StringVar()
         self.hero_info = tk.StringVar()
-        configure_window(window)
-        window.geometry("1200x800")
-        window.resizable(False, False)
-        window.configure(bg=BG)
-        window.protocol("WM_DELETE_WINDOW", self.close_launcher)
+        configure_window(wndw)
+        wndw.geometry("1200x800")
+        wndw.resizable(False, False)
+        wndw.configure(bg=BG)
+        wndw.protocol("WM_DELETE_WINDOW", self.close_launcher)
         self.build()
         self.update_bar()
-        window.after(100, self.poll)
+        wndw.after(100, self.poll)
         if start_background:
             self.refresh_catalog()
             self.window.after_idle(self.check_launcher_update)
 
     def show_background(self, scene):
         """Display the current image, skipping unreadable files."""
+        # pylint: disable=W0201
         while self.backgrounds:
             try:
                 rendered = render_background(self.backgrounds[self.background_index])
@@ -112,7 +120,10 @@ class Launcher:
                 for direction, x in (("prev", 992), ("next", 1090)):
                     crop = rendered.crop((x, 18, x + 90, 56))
                     self.background_button_art[direction] = photo_image(
-                        Image.blend(crop, Image.new("RGB", crop.size, "#101923"), 0.5), master=scene)
+                        Image.blend(
+                            crop, Image.new("RGB", crop.size, "#101923"), 0.5),
+                            master=scene
+                        )
                 break
             except (OSError, ValueError):
                 self.backgrounds.pop(self.background_index)
@@ -121,11 +132,14 @@ class Launcher:
         if self.art is None:
             self.art = landscape(scene, scale=4, height=165)
         scene.itemconfigure(self.background_item, image=self.art)
+        if self.picker is not None:
+            self.picker.update_background(self.art)
         for direction, item in getattr(self, "background_button_items", {}).items():
             scene.itemconfigure(item, image=self.background_button_art[direction])
 
     def change_background(self, step):
         """Move cyclically and restart the rotation interval."""
+        # pylint: disable=W0201
         if self.background_timer is not None:
             self.window.after_cancel(self.background_timer)
             self.background_timer = None
@@ -172,6 +186,7 @@ class Launcher:
         threading.Thread(target=worker, daemon=True).start()
 
     def close_update_overlay(self):
+        """Close the update overlay if it is open."""
         if self.update_overlay is not None:
             self.update_overlay.close()
             self.update_overlay = None
@@ -343,8 +358,12 @@ class Launcher:
         self.play_button = self.button(bar_, "Enter the game", self.play, primary=True)
         self.play_button.configure(image=self.icons["play"], compound="left")
         self.play_button.place(x=826, y=34, width=350, height=52)
-        self.label(bar_, variable=self.status, size=14, color=MUTED, wraplength=800,
-                   justify="left").place(x=358, y=99, width=800, height=30)
+        self.mods_button = self.button(bar_, "Mods folder", lambda: self.open_pack_folder("mods"))
+        self.shader_button = self.button(bar_, "Shaderpacks folder",
+                                         lambda: self.open_pack_folder("shaderpacks"))
+        self.status_label = self.label(bar_, variable=self.status, size=14, color=MUTED,
+                                       wraplength=800, justify="left")
+        self.status_label.place(x=358, y=99, width=800, height=30)
         style = ttk.Style(self.window)
         style.theme_use("clam")
         style.configure("Horizontal.TProgressbar", background=GREEN, troughcolor=FIELD)
@@ -461,6 +480,9 @@ class Launcher:
         - dict
         """
         result = {e["id"]: e for e in self.catalog if isinstance(e, dict) and "id" in e}
+        bases = dict(result)
+        for entry in self.fabric_catalog:
+            result[entry["id"]] = {**entry, "base": bases[entry["game"]]}
         for version in sorted(self.installed, reverse=True):
             if version not in result:
                 try:
@@ -499,6 +521,15 @@ class Launcher:
             text="GAME SESSION" if self.game_process is not None else "SELECTED VERSION")
         self.scene.itemconfigure(self.hero_title_item, text=self.hero_version.get())
         self.scene.itemconfigure(self.hero_info_item, text=info)
+        modded = self.entries().get(self.selected, {}).get("type") == "modded"
+        if modded:
+            self.mods_button.place(x=358, y=86, width=150, height=28)
+            self.shader_button.place(x=514, y=86, width=204, height=28)
+            self.status_label.place(x=740, y=100, width=420, height=32)
+        else:
+            self.mods_button.place_forget()
+            self.shader_button.place_forget()
+            self.status_label.place(x=358, y=99, width=800, height=30)
         running = self.game_process is not None
         can_play = not self.busy and (running or self.selected in self.installed)
         self.play_button.configure(text="Close game" if running else "Enter the game",
@@ -512,6 +543,29 @@ class Launcher:
             self.progress.place(x=1040, y=108, width=136, height=8)
         else:
             self.progress.place_forget()
+
+    def open_pack_folder(self, kind):
+        """Open the selected Fabric instance's mods or shaderpacks folder."""
+        if kind not in ("mods", "shaderpacks") or not self.selected:
+            return
+        try:
+            if self.selected in self.installed:
+                data = metadata(self.root, self.selected)
+                if not data.get("_launcherFabric"):
+                    return
+            elif self.entries().get(self.selected, {}).get("type") == "modded":
+                data = {"_launcherFabric": True}
+            else:
+                return
+            folder = instance_directory(self.root, self.selected, data) / kind
+            folder.mkdir(parents=True, exist_ok=True)
+            # pylint: disable=E1101
+            if os.name == "nt":
+                os.startfile(str(folder))
+            else:
+                subprocess.Popen(["xdg-open", str(folder)], **hidden_console_options())
+        except OSError as exc:
+            self.show_dialog("Open folder", str(exc), danger=True)
 
     def sync_avatar(self):
         """Show the avatar preference for the current username."""
@@ -669,9 +723,18 @@ class Launcher:
             - None
             """
             try:
-                self.events.put(("catalog", fetch_catalog(self.state)))
-            except Exception:
-                self.events.put(("catalog_error", None))
+                official = fetch_catalog(self.state)
+                official_error = None
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                official = cached_catalog(self.state)
+                official_error = str(exc)
+            try:
+                fabric = fetch_fabric_catalog(self.state, official)
+                fabric_error = None
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                fabric = cached_fabric_catalog(self.state, official)
+                fabric_error = str(exc)
+            self.events.put(("catalog", (official, fabric, official_error, fabric_error)))
         threading.Thread(target=worker, daemon=True).start()
 
     def start_install(self, version, reinstall=False):
@@ -686,7 +749,7 @@ class Launcher:
         - None
         """
         entry = self.entries().get(version)
-        if self.busy or not entry or not entry.get("url"):
+        if self.busy or not entry or not (entry.get("url") or entry.get("loader") == "fabric"):
             return
         self.busy = True
         self.update_bar()
@@ -737,9 +800,9 @@ class Launcher:
         - None
         """
         try:
-            install_version(self.root, self.state, entry, lambda msg: self.events.put(("status",
-                msg)),
-                            reinstall=reinstall)
+            installer = install_fabric if entry.get("loader") == "fabric" else install_version
+            installer(self.root, self.state, entry, lambda msg: self.events.put(("status", msg)),
+                      reinstall=reinstall)
             self.events.put(("installed", entry["id"]))
         except Exception as exc:
             self.events.put(("error", str(exc)))
@@ -795,7 +858,10 @@ class Launcher:
             command = launch_command(self.root, self.state, version, name, java)
             self.state.mkdir(parents=True, exist_ok=True)
             with (self.state / "game.log").open("w", encoding="utf-8") as log:
-                process = subprocess.Popen(command, cwd=self.root, stdout=log,
+                process = subprocess.Popen(
+                    command,
+                    cwd=instance_directory(self.root, version, data),
+                    stdout=log,
                     stderr=subprocess.STDOUT, **hidden_console_options())
             self.events.put(("game_started", process))
         except Exception as exc:
@@ -955,10 +1021,16 @@ class Launcher:
                 elif kind in ("catalog", "catalog_error"):
                     self.loading = False
                     if kind == "catalog":
-                        self.catalog = value
+                        self.catalog, self.fabric_catalog, official_error, self.fabric_error = value
+                    else:
+                        official_error = "Catalog unavailable"
                     if not self.busy:
-                        self.status.set("" if kind == "catalog" else
-                                        "Catalog unavailable. Using cached and local versions.")
+                        if self.fabric_error:
+                            self.status.set("Fabric catalog unavailable. Using cached versions.")
+                        elif official_error:
+                            self.status.set("Mojang catalog unavailable. Using cached versions.")
+                        else:
+                            self.status.set("")
                     if self.picker:
                         self.picker.render()
                 else:
@@ -1006,7 +1078,12 @@ def smoke_test(report):
             window.report_callback_exception = lambda *exc: errors.append(
                 "".join(traceback.format_exception(*exc))
             )
-            app = Launcher(window, root=root / "minecraft", state=root / "state", start_background=False)
+            app = Launcher(
+                window,
+                root=root / "minecraft",
+                state=root / "state",
+                start_background=False
+            )
             if len(app.backgrounds) > 1:
                 app.next_background()
                 app.previous_background()
@@ -1039,7 +1116,7 @@ if __name__ == "__main__":
             install_desktop()
         except OSError as exc:
             log_check_error(exc)
-    window = tk.Tk(baseName=APP_ID, className=APP_CLASS)
-    Launcher(window)
-    window.after(1000, cleanup_previous)
-    window.mainloop()
+    windw = tk.Tk(baseName=APP_ID, className=APP_CLASS)
+    Launcher(windw)
+    windw.after(1000, cleanup_previous)
+    windw.mainloop()

@@ -17,9 +17,27 @@ On Windows use `py -3 -m pip install -r requirements.txt` and `py -3 main.py`.
 
 Enter an offline username in the left field. Its arrow opens saved usernames and commands to save or remove the current name. Playing saves the entered name automatically only when no usernames are saved yet. Otherwise, use Save current username to add a name. You can save up to five usernames. Remove one before adding a sixth. Usernames must contain 3–30 letters, digits or underscores.
 
-Click the version button to open the modal version library overlay inside the launcher. Releases are shown by default. Switch to snapshots, historical versions, all versions or installed versions using the menu. Search supports Ctrl+A, Ctrl+C, Ctrl+V and Ctrl+X. Select an installed version or install an available version from Mojang. Reinstall re-downloads the official version metadata and client after confirmation. Shared libraries and assets are reused when present, and saves are kept. Delete removes only the selected version directory after confirmation. Shared assets and saves remain.
+Click the version button to open the modal version library overlay inside the launcher. Releases are shown by default. Switch to snapshots, historical versions, modded versions, all versions or installed versions using the menu. Search supports Ctrl+A, Ctrl+C, Ctrl+V and Ctrl+X. Select an installed version or install an available version from Mojang. Reinstall re-downloads the official version metadata and client after confirmation. Shared libraries and assets are reused when present, and saves are kept. Delete removes only the selected version directory after confirmation. Shared assets and saves remain.
 
-Refresh catalog fetches the latest [Mojang version manifest](https://piston-meta.mojang.com/mc/game/version_manifest_v2.json). It does not install versions. The catalog is cached for offline use. Very old versions may have unsupported metadata. Modded and inherited profiles are unsupported.
+Refresh catalog fetches the latest [Mojang version manifest](https://piston-meta.mojang.com/mc/game/version_manifest_v2.json). It does not install versions. The catalog is cached for offline use. Very old versions may have unsupported metadata.
+
+## Fabric and shaderpacks
+
+Choose **Modded** in the version library to browse Fabric versions that match the
+Mojang catalog. Install a version to download the matching vanilla client and the
+latest stable Fabric Loader. Select it to reveal **Mods folder** and **Shaderpacks
+folder** below the version button.
+
+Place compatible Fabric mod JARs in the mods folder. For shaders, install a
+compatible Fabric build of Iris and its required dependencies (such as Sodium)
+in the mods folder, then place shaderpack ZIPs in the shaderpacks folder. Choose
+the shaderpack in Iris's in-game settings. These mods and shaderpacks are supplied
+by the user and are not downloaded automatically.
+
+Each Fabric Minecraft version has its own game directory under
+`launcher-instances/fabric-<version>/` inside the Minecraft directory. Saves,
+settings, mods and shaderpacks in these directories are separate from vanilla
+and from other Fabric versions. Deleting a version leaves its instance data intact.
 
 ## Running game
 

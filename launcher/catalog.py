@@ -1,4 +1,5 @@
 """Mojang's public Java Edition version catalog."""
+
 import json
 import re
 import tempfile

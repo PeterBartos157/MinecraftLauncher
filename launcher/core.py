@@ -1,15 +1,18 @@
 """Provide Minecraft paths, metadata and launch arguments."""
 
 import hashlib
+import uuid
 import json
 import os
 import platform
 import re
+import shlex
 import shutil
 import subprocess
-from .processes import hidden_console_options
-import uuid
 from pathlib import Path
+
+
+from .processes import hidden_console_options
 
 
 def game_directory():
@@ -237,7 +240,7 @@ def metadata(root, version):
         raise ValueError("Invalid version")
     data = read_json(root / "versions" / version / (version + ".json"))
     if data.get("inheritsFrom"):
-        raise ValueError("Inherited/modded versions are not supported. Select a vanilla version.")
+        raise ValueError("Unresolved inherited versions are not supported.")
     return data
 
 
@@ -344,7 +347,6 @@ def launch_command(root, state, version, name, java):
     Returns:
     - list[str]
     """
-    import shlex
     if not valid_name(name):
         raise ValueError("Username must contain 3–30 letters, digits or underscores.")
     data = metadata(root, version)
@@ -360,9 +362,16 @@ def launch_command(root, state, version, name, java):
     if not jar.is_file():
         raise FileNotFoundError(jar)
     classpath.append(str(jar))
+    # pylint: disable=C0415
+    from .fabric import instance_directory
+    game_dir = instance_directory(root, version, data)
+    game_dir.mkdir(parents=True, exist_ok=True)
+    if data.get("_launcherFabric"):
+        (game_dir / "mods").mkdir(exist_ok=True)
+        (game_dir / "shaderpacks").mkdir(exist_ok=True)
     values = {
         "auth_player_name": name, "version_name": version,
-        "game_directory": str(root), "assets_root": str(root / "assets"),
+        "game_directory": str(game_dir), "assets_root": str(root / "assets"),
         "game_assets": str(root / "assets"), "assets_index_name": data.get("assetIndex",
             {}).get("id", data.get("assets", "")),
         "auth_uuid": offline_uuid(name), "auth_access_token": "0", "auth_session": "0",

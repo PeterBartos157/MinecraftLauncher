@@ -22,10 +22,10 @@ class VersionPicker(tk.Frame):
         self.app = app
         self.place(x=0, y=0, width=1200, height=800)
         self.lift()
-        backdrop = tk.Canvas(self, bg="#101923", highlightthickness=0)
-        backdrop.place(x=0, y=0, width=1200, height=800)
-        backdrop.create_image(0, 0, image=app.art, anchor="nw")
-        backdrop.create_rectangle(0, 0, 1200, 800, fill="#101923", stipple="gray75", outline="")
+        self.backdrop = tk.Canvas(self, bg="#101923", highlightthickness=0)
+        self.backdrop.place(x=0, y=0, width=1200, height=800)
+        self.background_item = self.backdrop.create_image(0, 0, image=app.art, anchor="nw")
+        self.backdrop.create_rectangle(0, 0, 1200, 800, fill="#101923", stipple="gray75", outline="")
         panel = tk.Frame(self, bg="#172331", highlightthickness=1, highlightbackground="#40586e")
         panel.place(x=240, y=105, width=720, height=590)
         self.selected = app.selected
@@ -33,11 +33,13 @@ class VersionPicker(tk.Frame):
         self.filter = tk.StringVar(value="Releases")
         self.summary = tk.StringVar()
         self.confirm = None
-        self.icons = {name: icon(panel, name, scale=1)
-                      for name in ("refresh", "reinstall", "remove", "select_dark", "download_dark")}
+        self.icons = {
+            name: icon(panel, name, scale=1)
+            for name in ("refresh", "reinstall", "remove", "select_dark", "download_dark")
+        }
         app.label(panel, "Version library", size=26, bold=True, bg="#172331").place(
             x=20, y=12, height=40)
-        app.label(panel, "Browse and install versions from Mojang", size=14,
+        app.label(panel, "Browse and install Minecraft and Fabric versions", size=14,
                   color="#a3b6c8", bg="#172331").place(x=20, y=53)
         close = app.button(panel, "×", self.close)
         close.place(x=665, y=14, width=36, height=32)
@@ -46,7 +48,7 @@ class VersionPicker(tk.Frame):
         search.place(x=20, y=80, width=680, height=34)
         enable_edit_shortcuts(search)
         menu = tk.OptionMenu(panel, self.filter, "Releases", "Snapshots", "Historical",
-            "All versions", "Installed")
+            "Modded", "All versions", "Installed")
         menu.configure(bg="#243445", fg="#eef4fa", activebackground="#344a60",
             activeforeground="white",
                        relief="flat", borderwidth=0, highlightthickness=0)
@@ -111,6 +113,10 @@ class VersionPicker(tk.Frame):
         self.grab_set()
         search.focus_set()
 
+    def update_background(self, image):
+        """Show the current launcher background behind the overlay."""
+        self.backdrop.itemconfigure(self.background_item, image=image)
+
     def traverse(self, event, direction):
         """
         Move focus between dialog controls.
@@ -171,6 +177,8 @@ class VersionPicker(tk.Frame):
                 continue
             if mode == "Historical" and kind not in ("old_alpha", "old_beta"):
                 continue
+            if mode == "Modded" and kind != "modded":
+                continue
             if mode == "Installed" and version not in self.app.installed:
                 continue
             rows.append((version, kind.replace("old_", "").title(), version in self.app.installed))
@@ -181,7 +189,12 @@ class VersionPicker(tk.Frame):
             self.confirm = None
         self.list.set_rows(rows, self.selected)
         self.update_buttons()
-        self.summary.set(f"{len(rows)} versions  ·  {len(self.app.installed)} installed")
+        summary = f"{len(rows)} versions  ·  {len(self.app.installed)} installed"
+        if mode == "Modded" and self.app.fabric_error:
+            summary = "Fabric catalog unavailable. Check your connection and refresh."
+        elif mode == "Modded" and not rows and not query:
+            summary = "No Fabric versions cached. Refresh the catalog to load them."
+        self.summary.set(summary)
 
     def select(self, version):
         """
@@ -209,7 +222,8 @@ class VersionPicker(tk.Frame):
         - None
         """
         installed = self.selected in self.app.installed
-        official = any(e.get("id") == self.selected for e in self.app.catalog)
+        official = (any(e.get("id") == self.selected for e in self.app.catalog)
+                    or any(e.get("id") == self.selected for e in self.app.fabric_catalog))
         self.action.configure(text="Select version" if installed else "Install version",
                               image=self.icons["select_dark" if installed else "download_dark"],
                               compound="left",
